@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets: only .env.example gets committed
+.env
+
+# Personal study notes
+notes/
+
+# Local editor and agent settings
+.claude/
