@@ -25,6 +25,10 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.3",
 ]
+ml = [
+    "sentence-transformers>=6.2.0",
+    "torch>=2.15.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -32,3 +36,11 @@ testpaths = ["tests"]
 
 [tool.ruff]
 extend-exclude = ["alembic/versions"]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132", marker = "sys_platform == 'win32'" }
