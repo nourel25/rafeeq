@@ -8,6 +8,7 @@ import json
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
@@ -34,8 +35,16 @@ def tool_rounds_this_turn(messages: list) -> int:
     return rounds
 
 
-def build_graph(model: Runnable, router: Runnable) -> CompiledStateGraph:
-    """`model` is a chat model with the tools bound. `router` returns a `Route`."""
+def build_graph(
+    model: Runnable,
+    router: Runnable,
+    checkpointer: BaseCheckpointSaver | None = None,
+) -> CompiledStateGraph:
+    """`model` is a chat model with the tools bound. `router` returns a `Route`.
+
+    With a checkpointer, the graph keeps each conversation's messages between
+    calls, keyed by the `thread_id` in the config.
+    """
 
     def route(state: MessagesState) -> dict:
         prompt = [SystemMessage(ROUTER_PROMPT), *recent_conversation(state["messages"])]
@@ -80,4 +89,4 @@ def build_graph(model: Runnable, router: Runnable) -> CompiledStateGraph:
     graph.add_conditional_edges("route", after_route, ["agent", END])
     graph.add_conditional_edges("agent", after_agent, ["tools", END])
     graph.add_edge("tools", "agent")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

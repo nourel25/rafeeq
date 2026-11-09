@@ -18,21 +18,25 @@ AGENT_MODEL = "openai/gpt-oss-120b"  # Groq
 AGENT_FALLBACK_MODEL = "gemini-3.5-flash"
 ROUTER_MODEL = "gemini-3.5-flash-lite"
 ROUTER_FALLBACK_MODEL = "openai/gpt-oss-20b"  # Groq
-TIMEOUT_SECONDS = 15
+# The fallback is the retry, so a slow or failing primary hands over at once
+# instead of retrying (each retry would add a whole timeout).
+AGENT_TIMEOUT_SECONDS = 15
+ROUTER_TIMEOUT_SECONDS = 5  # The router normally answers in about a second.
 
 
-def _gemini(model: str) -> ChatGoogleGenerativeAI:
+def _gemini(model: str, timeout: float, retries: int) -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
-        model=model, temperature=0, timeout=TIMEOUT_SECONDS, max_retries=1
+        model=model, temperature=0, timeout=timeout, max_retries=retries
     )
 
 
-def _groq(model: str) -> ChatGroq:
-    return ChatGroq(model=model, temperature=0, timeout=TIMEOUT_SECONDS, max_retries=1)
+def _groq(model: str, timeout: float, retries: int) -> ChatGroq:
+    return ChatGroq(model=model, temperature=0, timeout=timeout, max_retries=retries)
 
 
 def chat_model(tools: Sequence[BaseTool | type[BaseModel]] = ()) -> Runnable:
-    primary, fallback = _groq(AGENT_MODEL), _gemini(AGENT_FALLBACK_MODEL)
+    primary = _groq(AGENT_MODEL, AGENT_TIMEOUT_SECONDS, retries=0)
+    fallback = _gemini(AGENT_FALLBACK_MODEL, AGENT_TIMEOUT_SECONDS, retries=1)
     if tools:
         primary = primary.bind_tools(tools)
         fallback = fallback.bind_tools(tools)
@@ -40,6 +44,8 @@ def chat_model(tools: Sequence[BaseTool | type[BaseModel]] = ()) -> Runnable:
 
 
 def router_model(schema: type[BaseModel]) -> Runnable:
-    primary = _gemini(ROUTER_MODEL).with_structured_output(schema)
-    fallback = _groq(ROUTER_FALLBACK_MODEL).with_structured_output(schema)
+    primary = _gemini(ROUTER_MODEL, ROUTER_TIMEOUT_SECONDS, retries=0)
+    fallback = _groq(ROUTER_FALLBACK_MODEL, ROUTER_TIMEOUT_SECONDS, retries=1)
+    primary = primary.with_structured_output(schema)
+    fallback = fallback.with_structured_output(schema)
     return primary.with_fallbacks([fallback])

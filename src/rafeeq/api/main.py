@@ -1,6 +1,31 @@
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-app = FastAPI(title="Rafeeq")
+from rafeeq.api.chat import router as chat_router
+from rafeeq.api.services import get_services
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Load the models and run one search before taking requests, so the first
+    # customer does not wait about 30 seconds. The API still starts without the
+    # models (in Docker and in CI); then only /chat fails.
+    try:
+        services = await asyncio.to_thread(get_services)
+        await asyncio.to_thread(services.retrieve, "warm up", top_k=1)
+    except Exception:
+        logger.warning("Agent warm-up failed; /chat will not work", exc_info=True)
+    yield
+
+
+app = FastAPI(title="Rafeeq", lifespan=lifespan)
+app.include_router(chat_router)
 
 
 @app.get("/health")
