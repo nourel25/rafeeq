@@ -3,11 +3,13 @@ import json
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
 from sqlalchemy.orm import Session
 
 from data.seed import ORDER_DELAYED_OVER_A_WEEK, REFERENCE_DATE
 from rafeeq.agent.context import Context
 from rafeeq.agent.graph import GIVE_UP_REPLY, MAX_TOOL_ROUNDS, build_graph
+from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, Route
 from rafeeq.db.models import Order
 
 
@@ -21,10 +23,17 @@ def ask_for(name: str, args: dict, call_id: str = "call-1") -> AIMessage:
     )
 
 
-def run(session: Session, customer_id: int, replies) -> list:
+def router_says(route: Route) -> RunnableLambda:
+    return RunnableLambda(lambda messages: route)
+
+
+IN_SCOPE = router_says(Route(in_scope=True))
+
+
+def run(session: Session, customer_id: int, replies, router=IN_SCOPE) -> list:
     model = GenericFakeChatModel(messages=iter(replies))
     ctx = Context(customer_id, REFERENCE_DATE.date(), session, retrieve=no_search)
-    result = build_graph(model).invoke(
+    result = build_graph(model, router).invoke(
         {"messages": [HumanMessage("طلبي فين؟")]}, context=ctx
     )
     return result["messages"]
@@ -84,3 +93,15 @@ def test_agent_stops_after_the_tool_round_limit(session: Session) -> None:
     messages = run(session, 1, endless)
     assert len(tool_results(messages)) == MAX_TOOL_ROUNDS
     assert messages[-1].content == GIVE_UP_REPLY
+
+
+def test_out_of_scope_message_never_reaches_the_agent(session: Session) -> None:
+    refusal = Route(in_scope=False, reply="أنا بساعد في طلبات المتجر بس.")
+    # The agent has no replies, so calling it would fail the test.
+    messages = run(session, 1, [], router=router_says(refusal))
+    assert [m.content for m in messages[1:]] == ["أنا بساعد في طلبات المتجر بس."]
+
+
+def test_empty_refusal_gets_the_default_reply(session: Session) -> None:
+    messages = run(session, 1, [], router=router_says(Route(in_scope=False)))
+    assert messages[-1].content == OUT_OF_SCOPE_REPLY

@@ -23,3 +23,6 @@ asks for one of these, explain that a staff member will handle it.
 - If a question is unclear, ask one short clarifying question.
 - Today's date is {today}.
 """
+
+ROUTER_PROMPT = """You route messages for the customer service of Rafeeq Store, an online store in Saudi Arabia and Egypt. Classify the customer's last message, using the earlier messages only as context.
+"""

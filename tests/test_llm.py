@@ -1,7 +1,15 @@
 import pytest
 from langchain_core.tools import tool
+from pydantic import BaseModel
 
-from rafeeq.llm import GEMINI_MODEL, GROQ_MODEL, chat_model
+from rafeeq.llm import (
+    AGENT_FALLBACK_MODEL,
+    AGENT_MODEL,
+    ROUTER_FALLBACK_MODEL,
+    ROUTER_MODEL,
+    chat_model,
+    router_model,
+)
 
 
 @tool
@@ -10,20 +18,34 @@ def get_order_status(order_id: int) -> dict:
     return {}
 
 
+class Decision(BaseModel):
+    in_scope: bool
+
+
 @pytest.fixture(autouse=True)
 def fake_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
 
 
-def test_gemini_first_then_groq() -> None:
+def test_agent_uses_groq_then_gemini() -> None:
     model = chat_model()
-    assert model.runnable.model.removeprefix("models/") == GEMINI_MODEL
-    assert [fallback.model_name for fallback in model.fallbacks] == [GROQ_MODEL]
+    assert model.runnable.model_name == AGENT_MODEL
+    assert [f.model.removeprefix("models/") for f in model.fallbacks] == [
+        AGENT_FALLBACK_MODEL
+    ]
 
 
-def test_both_models_get_the_tools() -> None:
+def test_both_agent_models_get_the_tools() -> None:
     model = chat_model([get_order_status])
     for bound in (model.runnable, *model.fallbacks):
         names = [t["function"]["name"] for t in bound.kwargs["tools"]]
         assert names == ["get_order_status"]
+
+
+def test_router_uses_gemini_lite_then_groq() -> None:
+    router = router_model(Decision)
+    assert router.runnable.first.bound.model.removeprefix("models/") == ROUTER_MODEL
+    assert [f.first.bound.model_name for f in router.fallbacks] == [
+        ROUTER_FALLBACK_MODEL
+    ]
