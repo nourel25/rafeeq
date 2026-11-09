@@ -1,3 +1,5 @@
+from functools import partial
+
 import pytest
 
 pytest.importorskip("sentence_transformers")
@@ -47,5 +49,6 @@ def test_search_policies_returns_sources_with_text() -> None:
     chunks = [WARRANTY, SHIPPING, DAMAGED]
     client = QdrantClient(":memory:")
     build_index(client, chunks, embed([c.text for c in chunks]))
-    [result] = search_policies(client, "الشحن لمصر بكام؟", top_k=1)["results"]
+    search = partial(retrieve, client)
+    [result] = search_policies(search, "الشحن لمصر بكام؟", top_k=1)["results"]
     assert result == {"source": "shipping", "text": SHIPPING.text}

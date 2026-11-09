@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from data.seed import (
@@ -9,24 +9,12 @@ from data.seed import (
     ORDER_DELAYED_OVER_A_WEEK,
     ORDER_ONE_DAY_PAST_RETURN,
     REFERENCE_DATE,
-    build_store,
 )
-from rafeeq.db.models import Base, Order, OrderStatus, ProductCategory
+from rafeeq.db.models import Order, OrderStatus, ProductCategory
 from rafeeq.tools.orders import get_order_status, list_customer_orders
 from rafeeq.tools.returns import check_return_eligibility
 
 TODAY = REFERENCE_DATE.date()
-
-
-@pytest.fixture(scope="module")
-def session():
-    engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as session:
-        customers, products, orders = build_store()
-        session.add_all(customers + products + orders)
-        session.commit()
-        yield session
 
 
 def owner_of(session: Session, order_id: int) -> int:
