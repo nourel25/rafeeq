@@ -1,0 +1,58 @@
+"""Read-only order tools. The customer id always comes from the session, never from the LLM."""
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from rafeeq.db.models import Order
+
+ORDER_NOT_FOUND = {"error": "order_not_found"}
+
+
+def find_customer_order(
+    session: Session, customer_id: int, order_id: int
+) -> Order | None:
+    order = session.get(Order, order_id)
+    if order is None or order.customer_id != customer_id:
+        return None
+    return order
+
+
+def get_order_status(session: Session, customer_id: int, order_id: int) -> dict:
+    order = find_customer_order(session, customer_id, order_id)
+    if order is None:
+        return dict(ORDER_NOT_FOUND)
+    return {
+        "order_id": order.id,
+        "status": order.status.value,
+        "ordered_on": order.ordered_at.date().isoformat(),
+        "expected_delivery": order.expected_delivery.isoformat(),
+        "delivered_on": order.delivered_at.date().isoformat()
+        if order.delivered_at
+        else None,
+        "tracking_number": order.tracking_number,
+        "items": [
+            {"product": item.product.name, "quantity": item.quantity}
+            for item in order.items
+        ],
+    }
+
+
+def list_customer_orders(session: Session, customer_id: int, limit: int = 5) -> dict:
+    orders = session.scalars(
+        select(Order)
+        .where(Order.customer_id == customer_id)
+        .order_by(Order.ordered_at.desc())
+        .limit(limit)
+    )
+    return {
+        "orders": [
+            {
+                "order_id": order.id,
+                "status": order.status.value,
+                "ordered_on": order.ordered_at.date().isoformat(),
+                "total_sar": str(order.total),
+                "products": [item.product.name for item in order.items],
+            }
+            for order in orders
+        ]
+    }

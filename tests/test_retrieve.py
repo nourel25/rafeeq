@@ -39,3 +39,13 @@ def test_retrieve_searches_then_reranks() -> None:
     build_index(client, chunks, embed([c.text for c in chunks]))
     [top] = retrieve(client, "الشحن لمصر بكام؟", top_k=1)
     assert top == SHIPPING
+
+
+def test_search_policies_returns_sources_with_text() -> None:
+    from rafeeq.tools.policies import search_policies
+
+    chunks = [WARRANTY, SHIPPING, DAMAGED]
+    client = QdrantClient(":memory:")
+    build_index(client, chunks, embed([c.text for c in chunks]))
+    [result] = search_policies(client, "الشحن لمصر بكام؟", top_k=1)["results"]
+    assert result == {"source": "shipping", "text": SHIPPING.text}
