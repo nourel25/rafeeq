@@ -18,8 +18,9 @@ AGENT_MODEL = "openai/gpt-oss-120b"  # Groq
 AGENT_FALLBACK_MODEL = "gemini-3.5-flash"
 ROUTER_MODEL = "gemini-3.5-flash-lite"
 ROUTER_FALLBACK_MODEL = "openai/gpt-oss-20b"  # Groq
-# The fallback is the retry, so a slow or failing primary hands over at once
-# instead of retrying (each retry would add a whole timeout).
+# Gemini's quota errors mean "come back tomorrow", so Gemini hands over to the
+# fallback at once. Groq's per-minute token limit says to wait a second or two,
+# and its client waits exactly that long, so the agent's Groq model retries.
 AGENT_TIMEOUT_SECONDS = 15
 ROUTER_TIMEOUT_SECONDS = 5  # The router normally answers in about a second.
 
@@ -35,7 +36,7 @@ def _groq(model: str, timeout: float, retries: int) -> ChatGroq:
 
 
 def chat_model(tools: Sequence[BaseTool | type[BaseModel]] = ()) -> Runnable:
-    primary = _groq(AGENT_MODEL, AGENT_TIMEOUT_SECONDS, retries=0)
+    primary = _groq(AGENT_MODEL, AGENT_TIMEOUT_SECONDS, retries=2)
     fallback = _gemini(AGENT_FALLBACK_MODEL, AGENT_TIMEOUT_SECONDS, retries=1)
     if tools:
         primary = primary.bind_tools(tools)
