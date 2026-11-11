@@ -1,10 +1,19 @@
-"""Store tables: customers, products, orders and order items."""
+"""Store tables, plus the action tables the agent writes to and their audit log."""
 
 import enum
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Numeric,
+    String,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -82,3 +91,110 @@ class OrderItem(Base):
 
     order: Mapped["Order"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship()
+
+
+class ReturnStatus(enum.StrEnum):
+    REQUESTED = "requested"
+    COMPLETED = "completed"
+
+
+class RefundStatus(enum.StrEnum):
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class TicketCategory(enum.StrEnum):
+    DAMAGED = "damaged"
+    MISSING_ITEM = "missing_item"
+    WRONG_ITEM = "wrong_item"
+    LATE_DELIVERY = "late_delivery"
+    OTHER = "other"
+
+
+class CaseStatus(enum.StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+class ActionMixin:
+    """Columns every row the agent creates has.
+
+    idempotency_key is unique, so running the same action twice (a retry, or a
+    graph node that re-runs after a resume) cannot create a second row.
+    """
+
+    idempotency_key: Mapped[str] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ReturnRequest(ActionMixin, Base):
+    __tablename__ = "returns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"))
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[ReturnStatus] = mapped_column(
+        Enum(ReturnStatus, native_enum=False, length=20),
+        default=ReturnStatus.REQUESTED,
+    )
+
+
+class Refund(ActionMixin, Base):
+    __tablename__ = "refunds"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_refunds_amount_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[RefundStatus] = mapped_column(
+        Enum(RefundStatus, native_enum=False, length=20)
+    )
+    decided_by: Mapped[str | None] = mapped_column(String(100))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Ticket(ActionMixin, Base):
+    __tablename__ = "tickets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    category: Mapped[TicketCategory] = mapped_column(
+        Enum(TicketCategory, native_enum=False, length=20)
+    )
+    description: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[CaseStatus] = mapped_column(
+        Enum(CaseStatus, native_enum=False, length=20), default=CaseStatus.OPEN
+    )
+
+
+class Escalation(ActionMixin, Base):
+    __tablename__ = "escalations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    conversation_id: Mapped[str] = mapped_column(String(100))
+    summary: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[CaseStatus] = mapped_column(
+        Enum(CaseStatus, native_enum=False, length=20), default=CaseStatus.OPEN
+    )
+
+
+class AuditLog(Base):
+    """One row per action and per decision on it. Rows are only ever inserted."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    actor: Mapped[str] = mapped_column(String(50))
+    action: Mapped[str] = mapped_column(String(50))
+    entity: Mapped[str] = mapped_column(String(20))
+    entity_id: Mapped[int]
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
