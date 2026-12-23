@@ -91,6 +91,7 @@ def test_refusal_is_sent_as_the_reply(engine: Engine) -> None:
             {
                 "conversation_id": got[-1][1]["conversation_id"],
                 "reply": "بساعد في المتجر بس.",
+                "status": "completed",
             },
         ),
     ]

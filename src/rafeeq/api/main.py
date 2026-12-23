@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from rafeeq.api.approvals import router as approvals_router
 from rafeeq.api.chat import router as chat_router
 from rafeeq.api.services import get_services
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Rafeeq", lifespan=lifespan)
 app.include_router(chat_router)
+app.include_router(approvals_router)
 
 
 @app.get("/health")

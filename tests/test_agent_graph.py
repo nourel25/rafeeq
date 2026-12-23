@@ -32,7 +32,7 @@ IN_SCOPE = router_says(Route(in_scope=True))
 
 def run(session: Session, customer_id: int, replies, router=IN_SCOPE) -> list:
     model = GenericFakeChatModel(messages=iter(replies))
-    ctx = Context(customer_id, REFERENCE_DATE.date(), session, retrieve=no_search)
+    ctx = Context(customer_id, "c1", REFERENCE_DATE.date(), session, no_search)
     result = build_graph(model, router).invoke(
         {"messages": [HumanMessage("طلبي فين؟")]}, context=ctx
     )

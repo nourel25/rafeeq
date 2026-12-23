@@ -101,6 +101,10 @@ def _run_once(
         raise
     # Releases the order lock when a rule stopped the write.
     session.rollback()
+    # The rule may have stopped it because of this same call, which ran at the
+    # same moment and got the lock first.
+    if "error" in result and (existing := session.scalar(by_key)):
+        return describe(existing)
     return result
 
 
@@ -237,7 +241,9 @@ def propose_refund(
     for refund in active:
         if item_id is None or refund.order_item_id in {None, item_id}:
             return _error(
-                "refund_already_exists", refund_id=refund.id, status=refund.status.value
+                "refund_already_exists",
+                refund_id=refund.id,
+                refund_status=refund.status.value,
             )
     amount = sum((i.quantity * i.unit_price for i in items), Decimal(0))
     # The limit is on the order's total, so splitting a refund does not avoid it.

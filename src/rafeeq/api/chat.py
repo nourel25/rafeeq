@@ -1,68 +1,210 @@
-"""POST /chat: run the agent and stream its reply as Server-Sent Events."""
+"""POST /chat: run the agent and stream its reply as Server-Sent Events.
+
+A turn ends in one of three ways, given by `status` in the `done` event:
+`completed`, `awaiting_confirmation` (the customer has to say yes or no) or
+`awaiting_approval` (a staff member has to decide on a refund).
+"""
 
 import logging
-from collections.abc import AsyncIterator
-from typing import Annotated
+from collections.abc import Iterator
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from langchain_core.messages import HumanMessage
-from pydantic import BaseModel, Field
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command, StateSnapshot
+from pydantic import BaseModel, Field, model_validator
 
-from rafeeq.agent.context import Context
+from rafeeq.agent.confirmation import read_confirmation
+from rafeeq.agent.context import Context, thread_id
 from rafeeq.api.services import Services, get_services
+from rafeeq.db.models import Refund, RefundStatus
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+WAITING_FOR_STAFF = (
+    "طلب الاسترداد رقم {refund_id} بمبلغ {amount} ريال عند موظف للمراجعة، "
+    "وهنكمّل هنا أول ما يرد. لو محتاج حاجة تانية، ابدأ محادثة جديدة."
+)
+STALE_CONFIRMATION = "الطلب ده مش مستني تأكيد دلوقتي."
+
+Status = Literal["completed", "awaiting_confirmation", "awaiting_approval"]
+ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+# Stands in for a logged-in session until there is real authentication.
+CustomerId = Annotated[int, Header(alias="X-Customer-Id")]
+ServicesDep = Annotated[Services, Depends(get_services)]
+
+
+class Confirmation(BaseModel):
+    # Ties the click to the action on screen, so an old button cannot confirm a
+    # newer action.
+    action_id: str
+    approved: bool
+
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
-    conversation_id: str | None = None
+    message: str | None = Field(default=None, min_length=1, max_length=2000)
+    confirmation: Confirmation | None = None
+    conversation_id: ConversationId | None = None
+
+    @model_validator(mode="after")
+    def one_input(self) -> "ChatRequest":
+        if (self.message is None) == (self.confirmation is None):
+            raise ValueError("send either a message or a confirmation")
+        return self
+
+
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ConversationView(BaseModel):
+    conversation_id: str
+    status: Status
+    messages: list[Turn]
+    confirmation: dict | None = None
+    notice: str | None = None
+
+
+def graph_config(customer_id: int, conversation_id: str) -> RunnableConfig:
+    return {"configurable": {"thread_id": thread_id(customer_id, conversation_id)}}
+
+
+def pause_of(state: StateSnapshot) -> dict | None:
+    return state.interrupts[0].value if state.interrupts else None
+
+
+def status_of(pause: dict | None) -> Status:
+    if pause is None:
+        return "completed"
+    if pause["type"] == "confirmation":
+        return "awaiting_confirmation"
+    return "awaiting_approval"
+
+
+def waiting_notice(context: Context, pause: dict) -> str:
+    refund = context.db.get(Refund, pause["refund_id"])
+    return WAITING_FOR_STAFF.format(refund_id=refund.id, amount=refund.amount)
+
+
+def is_undecided(context: Context, pause: dict) -> bool:
+    refund = context.db.get(Refund, pause["refund_id"], populate_existing=True)
+    return refund.status is RefundStatus.PENDING_APPROVAL
+
+
+def answer_to(pause: dict, request: ChatRequest) -> dict | None:
+    """What to resume the paused graph with, or None for a stale button."""
+    if request.confirmation:
+        same_action = pause.get("action_id") == request.confirmation.action_id
+        if pause["type"] != "confirmation" or not same_action:
+            return None
+        return {"approved": request.confirmation.approved}
+    if pause["type"] == "confirmation":
+        decision = read_confirmation(request.message)
+        if decision is not None:
+            return {"approved": decision}
+    return {"decided": True, "text": request.message}
+
+
+def agent_events(
+    services: Services, config: RunnableConfig, context: Context, graph_input
+) -> Iterator[ServerSentEvent]:
+    for chunk, metadata in services.graph.stream(
+        graph_input, config=config, context=context, stream_mode="messages"
+    ):
+        if metadata.get("langgraph_node") != "agent":
+            continue
+        # A streamed chunk has tool_call_chunks, a whole message has tool_calls.
+        calls = getattr(chunk, "tool_call_chunks", None) or chunk.tool_calls
+        for call in calls:
+            if call.get("name"):
+                yield ServerSentEvent(event="tool", data={"name": call["name"]})
+        if chunk.text:
+            yield ServerSentEvent(event="token", data={"text": chunk.text})
+
+
+def chat_events(
+    request: ChatRequest, customer_id: int, conversation_id: str, services: Services
+) -> Iterator[ServerSentEvent]:
+    config = graph_config(customer_id, conversation_id)
+    streamed = False
+    with services.sessions() as db:
+        context = services.context(db, customer_id, conversation_id)
+        pause = pause_of(services.graph.get_state(config))
+
+        if pause is None and request.message:
+            graph_input = {"messages": [HumanMessage(request.message)]}
+        elif pause and (answer := answer_to(pause, request)):
+            graph_input = Command(resume=answer)
+            if pause["type"] == "staff_approval" and is_undecided(context, pause):
+                graph_input = None
+        else:
+            yield ServerSentEvent(event="error", data={"message": STALE_CONFIRMATION})
+            return
+
+        if graph_input is not None:
+            for event in agent_events(services, config, context, graph_input):
+                streamed = streamed or event.event == "token"
+                yield event
+
+        state = services.graph.get_state(config)
+        pause = pause_of(state)
+        status = status_of(pause)
+        last = state.values["messages"][-1]
+        reply = last.text if isinstance(last, AIMessage) else ""
+        if status == "awaiting_approval":
+            reply = waiting_notice(context, pause)
+            streamed = False
+    if reply and not streamed:
+        # The router's refusal, the give-up reply and the waiting notice do not
+        # come from a stream.
+        yield ServerSentEvent(event="token", data={"text": reply})
+    if status == "awaiting_confirmation":
+        yield ServerSentEvent(event="confirmation", data=pause)
+    yield ServerSentEvent(
+        event="done",
+        data={"conversation_id": conversation_id, "reply": reply, "status": status},
+    )
 
 
 @router.post("/chat", response_class=EventSourceResponse)
-async def chat(
-    request: ChatRequest,
-    # Stands in for a logged-in session until there is real authentication.
-    x_customer_id: Annotated[int, Header()],
-    services: Annotated[Services, Depends(get_services)],
-) -> AsyncIterator[ServerSentEvent]:
+def chat(
+    request: ChatRequest, customer_id: CustomerId, services: ServicesDep
+) -> Iterator[ServerSentEvent]:
     conversation_id = request.conversation_id or uuid4().hex
-    # The customer id is part of the thread id, so nobody can continue someone
-    # else's conversation by sending its id.
-    config = {"configurable": {"thread_id": f"{x_customer_id}:{conversation_id}"}}
-    streamed = False
     try:
-        with services.sessions() as db:
-            context = Context(x_customer_id, services.today, db, services.retrieve)
-            async for chunk, metadata in services.graph.astream(
-                {"messages": [HumanMessage(request.message)]},
-                config=config,
-                context=context,
-                stream_mode="messages",
-            ):
-                if metadata.get("langgraph_node") != "agent":
-                    continue
-                # A streamed chunk has tool_call_chunks, a whole message has tool_calls.
-                calls = getattr(chunk, "tool_call_chunks", None) or chunk.tool_calls
-                for call in calls:
-                    if call.get("name"):
-                        yield ServerSentEvent(event="tool", data={"name": call["name"]})
-                if chunk.text:
-                    streamed = True
-                    yield ServerSentEvent(event="token", data={"text": chunk.text})
-        state = await services.graph.aget_state(config)
+        yield from chat_events(request, customer_id, conversation_id, services)
     except Exception:
         logger.exception("chat failed for conversation %s", conversation_id)
         yield ServerSentEvent(event="error", data={"message": "something went wrong"})
-        return
 
-    reply = state.values["messages"][-1].text
-    if not streamed:
-        # The router's refusal and the give-up reply do not come from a stream.
-        yield ServerSentEvent(event="token", data={"text": reply})
-    yield ServerSentEvent(
-        event="done", data={"conversation_id": conversation_id, "reply": reply}
+
+@router.get("/chat/{conversation_id}")
+def conversation(
+    conversation_id: ConversationId, customer_id: CustomerId, services: ServicesDep
+) -> ConversationView:
+    """The conversation so far. The UI uses it to pick up a staff decision."""
+    state = services.graph.get_state(graph_config(customer_id, conversation_id))
+    pause = pause_of(state)
+    status = status_of(pause)
+    turns = [
+        Turn(role="user" if isinstance(m, HumanMessage) else "assistant", text=m.text)
+        for m in state.values.get("messages", [])
+        if isinstance(m, HumanMessage | AIMessage) and m.text
+    ]
+    notice = None
+    if status == "awaiting_approval":
+        with services.sessions() as db:
+            context = services.context(db, customer_id, conversation_id)
+            notice = waiting_notice(context, pause)
+    return ConversationView(
+        conversation_id=conversation_id,
+        status=status,
+        messages=turns,
+        confirmation=pause if status == "awaiting_confirmation" else None,
+        notice=notice,
     )
