@@ -10,7 +10,7 @@ from decimal import Decimal
 SEED_TODAY = "2026-11-01"
 
 # A refund above this needs a staff member. The policy documents state the same
-# number, so changing it means changing data/kb/ too.
+# number, and tests/test_policy_numbers.py fails when they differ.
 REFUND_APPROVAL_LIMIT = Decimal("500.00")
 
 

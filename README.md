@@ -62,6 +62,7 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 ## Key decisions
 
 - **Rules live in code, not in the prompt.** The customer id comes from the session, so the LLM cannot ask for someone else's order. Return windows, refund conditions and amounts are computed from the order. The LLM never sends an amount.
+- **A test compares the policy documents with the code.** Documents answer questions, and code decides. In the run above the agent never searched the policies before a refund (7 conversations), so a changed document would change the answers but not the decisions. [`tests/test_policy_numbers.py`](tests/test_policy_numbers.py) reads every day count and amount in the documents and fails when one differs from the code. It compares numbers only, not conditions such as "with a photo".
 - **A yes belongs to one action.** Each confirmation is tied to one tool call. A typed reply counts only if it is nothing but a clear yes, so "ممكن" (maybe) or "yes, but change the address" confirms nothing.
 - **Splitting a refund does not avoid staff.** The SAR 500 limit applies to all refunds on an order together, as the store policy says. Once staff have rejected a refund on an order, any new one on that order goes to them too.
 - **The staff decision is read from the database.** If the LLM is down when staff decide, the customer still gets the decision, in fixed words. Resuming the conversation is not enough to approve a refund, and a customer's "yes" while waiting for staff changes nothing.
@@ -98,7 +99,6 @@ In retrieval, 4 of the 132 questions miss the top 5:
 ## Not done yet
 
 - **Inspecting a returned product.** The policy pays a changed-mind refund after the product comes back and is checked. Here it is approved as soon as the return is open, and the store page only says that the money comes after the inspection.
-- **One source for the refund rules.** They are written twice: in the code, which decides, and in the policy documents, which answer questions. In the run above the agent never searched the policies before a refund (7 conversations). So a changed document changes the answers, but not the decisions, and nothing checks that the two agree.
 - **Closing tickets and escalations.** Staff can read them on their page, but not answer or close them.
 - **Long conversations.** The whole conversation goes to the LLM every time. Nothing is shortened, and no test has more than three customer messages.
 - **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_MODE` must stay off anywhere real.

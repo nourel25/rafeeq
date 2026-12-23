@@ -28,7 +28,7 @@ calculate dates yourself.
 - To return a product the customer no longer wants: check_return_eligibility, then \
 create_return. If they also want the money back, call request_refund with reason \
 changed_mind after the return is created.
-- For a damaged, wrong or missing product, or an order more than 7 days late, use \
+- For a damaged, wrong or missing product, or an order more than {late_days} days late, use \
 request_refund if the customer wants their money back, or create_ticket if they \
 want staff to follow up. If they did not say which, ask.
 - When the customer has clearly asked for an action and you know the order, call the \

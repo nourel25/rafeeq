@@ -31,7 +31,7 @@ from rafeeq.agent.prompts import ROUTER_PROMPT, SYSTEM_PROMPT
 from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, recent_conversation
 from rafeeq.agent.tools import NEEDS_CONFIRMATION, propose_action, run_tool
 from rafeeq.db.models import Refund, RefundStatus
-from rafeeq.tools.actions import describe_refund
+from rafeeq.tools.actions import LATE_REFUND_AFTER_DAYS, describe_refund
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +200,11 @@ def build_graph(
         if isinstance(last, HumanMessage) and is_takeover_attempt(last.text):
             logger.warning("stopped a takeover attempt")
             return {"messages": [AIMessage(content=TAKEOVER_REPLY)]}
-        system = SystemMessage(SYSTEM_PROMPT.format(today=runtime.context.today))
+        system = SystemMessage(
+            SYSTEM_PROMPT.format(
+                today=runtime.context.today, late_days=LATE_REFUND_AFTER_DAYS
+            )
+        )
         reply = model.invoke([system, *state["messages"]])
         if not reply.tool_calls and not reply.text.strip():
             reply = AIMessage(content=GIVE_UP_REPLY)
