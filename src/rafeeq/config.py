@@ -26,5 +26,14 @@ def qdrant_url() -> str:
     return os.environ.get("QDRANT_URL", "http://127.0.0.1:6333")
 
 
-def staff_api_key() -> str | None:
-    return os.environ.get("STAFF_API_KEY") or None
+def auth_secret() -> str:
+    """Signs the login tokens. Without a real one, nobody can log in."""
+    secret = os.environ.get("AUTH_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError("set AUTH_SECRET to at least 32 random characters")
+    return secret
+
+
+def demo_login() -> bool:
+    """Whether /login/code may show the code, because no SMS provider is connected."""
+    return os.environ.get("DEMO_LOGIN") == "1"

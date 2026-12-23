@@ -1,37 +1,26 @@
 """Staff endpoints: list the refunds waiting for a decision, and decide."""
 
 import logging
-import secrets
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from rafeeq.api.chat import ServicesDep, graph_config, pause_of
+from rafeeq.api.chat import graph_config, pause_of
+from rafeeq.api.login import ServicesDep, StaffName, current_staff
 from rafeeq.api.services import Services
 from rafeeq.api.tracing import traced
-from rafeeq.config import staff_api_key
 from rafeeq.db.models import Refund, RefundStatus
 from rafeeq.tools.actions import decide_refund, describe_refund
 
 logger = logging.getLogger(__name__)
 
 
-def require_staff(x_staff_key: Annotated[str, Header()] = "") -> None:
-    """Without a configured key nobody gets in, so customers can never approve
-    their own refunds by default."""
-    expected = staff_api_key()
-    if expected is None or not secrets.compare_digest(
-        x_staff_key.encode(), expected.encode()
-    ):
-        raise HTTPException(401, "invalid staff key")
-
-
-router = APIRouter(prefix="/approvals", dependencies=[Depends(require_staff)])
+# Every endpoint here needs a staff login, also the ones that do not use the name.
+router = APIRouter(prefix="/approvals", dependencies=[Depends(current_staff)])
 
 
 class PendingRefund(BaseModel):
@@ -47,7 +36,6 @@ class PendingRefund(BaseModel):
 
 class Decision(BaseModel):
     approved: bool
-    staff: str = Field(min_length=1, max_length=40)
     note: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
@@ -88,11 +76,11 @@ def pending(services: ServicesDep) -> list[PendingRefund]:
 
 
 @router.post("/{refund_id}")
-def decide(refund_id: int, decision: Decision, services: ServicesDep) -> DecisionResult:
+def decide(
+    refund_id: int, decision: Decision, staff: StaffName, services: ServicesDep
+) -> DecisionResult:
     with services.sessions() as db:
-        refund = decide_refund(
-            db, refund_id, decision.approved, decision.staff, decision.note
-        )
+        refund = decide_refund(db, refund_id, decision.approved, staff, decision.note)
         if refund is None:
             raise HTTPException(409, "this refund is not waiting for a decision")
         status = refund.status

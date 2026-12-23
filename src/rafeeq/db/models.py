@@ -1,4 +1,5 @@
-"""Store tables, plus the action tables the agent writes to and their audit log."""
+"""Store tables, login tables, and the action tables the agent writes to with their
+audit log."""
 
 import enum
 from datetime import date, datetime
@@ -205,3 +206,25 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(String(20))
     entity_id: Mapped[int]
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class LoginCode(Base):
+    """The one-time code a customer logs in with. At most one per customer."""
+
+    __tablename__ = "login_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), unique=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts_left: Mapped[int]
+
+
+class Staff(Base):
+    __tablename__ = "staff"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(40), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    failed_logins: Mapped[int] = mapped_column(default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

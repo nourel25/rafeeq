@@ -15,6 +15,7 @@ the provider's daily limit is too low for that.
 import argparse
 import json
 import os
+import secrets
 import sys
 import time
 from collections import Counter, deque
@@ -36,6 +37,7 @@ from rafeeq.agent.tools import idempotency_key
 from rafeeq.api.chat import graph_config
 from rafeeq.api.main import app
 from rafeeq.api.services import Services, get_services
+from rafeeq.auth import Role, create_token
 from rafeeq.db.models import AuditLog
 from rafeeq.rag.chunking import load_kb
 from ui.api_client import parse_sse
@@ -43,13 +45,16 @@ from ui.api_client import parse_sse
 HERE = Path(__file__).parent
 MAX_CLARIFICATIONS = 2
 MAX_ATTEMPTS = 3
-STAFF_KEY = "eval-staff-key"
 # Groq's free tier allows 8,000 tokens a minute. A turn starts only when most of
 # that is free, so the eval measures the agent and not the rate limit.
 TOKENS_PER_MINUTE = 8000
 TOKENS_FREE_BEFORE_A_TURN = 5000
 # With --requests-per-day, a conversation starts only when this many requests are free.
 REQUESTS_FREE_BEFORE_A_CONVERSATION = 5
+
+
+def bearer(role: Role, subject: str | int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(role, subject)}"}
 
 
 class ProviderError(Exception):
@@ -142,7 +147,7 @@ class Conversation:
         response = self.client.post(
             "/chat",
             json={"conversation_id": self.id, **body},
-            headers={"X-Customer-Id": str(self.customer_id)},
+            headers=bearer("customer", self.customer_id),
         )
         self.turn_seconds.append(round(time.monotonic() - start, 2))
         self.count_tokens()
@@ -177,12 +182,12 @@ class Conversation:
             self.post({"confirmation": {"action_id": action_id, "approved": True}})
 
     def staff_decides(self, decision: dict) -> None:
-        headers = {"X-Staff-Key": STAFF_KEY}
+        headers = bearer("staff", "Mona")
         for refund in self.client.get("/approvals", headers=headers).json():
             self.pace.wait()
             result = self.client.post(
                 f"/approvals/{refund['refund_id']}",
-                json={"staff": "Mona", **decision},
+                json=decision,
                 headers=headers,
             )
             self.count_tokens()
@@ -416,7 +421,7 @@ def main() -> int:
         print("EVAL_DATABASE_URL must name a database that ends in _eval")
         return 1
     os.environ["DATABASE_URL"] = url
-    os.environ["STAFF_API_KEY"] = STAFF_KEY
+    os.environ["AUTH_SECRET"] = secrets.token_hex(32)  # For this run only.
 
     cases = yaml.safe_load(args.cases.read_text(encoding="utf-8"))
     if args.only:

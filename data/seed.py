@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
+from rafeeq.auth import add_staff
 from rafeeq.db.models import (
     Base,
     Customer,
@@ -278,6 +279,9 @@ def main() -> int:
         table_names = ", ".join(table.name for table in Base.metadata.sorted_tables)
         session.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
         session.add_all(customers + products + orders)
+        # The one staff account of the demo, for the approvals page.
+        if password := os.environ.get("STAFF_PASSWORD"):
+            add_staff(session, "mona", password)
         session.flush()
 
         # Rows have explicit ids, so point each id sequence past the largest one.

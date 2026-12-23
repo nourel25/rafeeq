@@ -16,8 +16,13 @@ from rafeeq.agent.guardrails import TAKEOVER_REPLY
 from rafeeq.agent.router import Route
 from rafeeq.api.main import app
 from rafeeq.api.services import Services, get_services
+from rafeeq.auth import create_token
 from rafeeq.config import SEED_TODAY
 from rafeeq.db.models import Order
+
+
+def bearer(role: str, subject: str | int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(role, subject)}"}
 
 
 def ask_for(name: str, args: dict) -> AIMessage:
@@ -57,7 +62,7 @@ def events(response) -> list[tuple[str, dict]]:
 def post(customer_id: int, message: str, conversation_id: str | None = None):
     body = {"message": message, "conversation_id": conversation_id}
     return TestClient(app).post(
-        "/chat", json=body, headers={"X-Customer-Id": str(customer_id)}
+        "/chat", json=body, headers=bearer("customer", customer_id)
     )
 
 
@@ -125,10 +130,10 @@ def test_conversation_belongs_to_its_customer(engine: Engine) -> None:
     assert threads == {"1:abc", "2:abc"}
 
 
-def test_customer_header_is_required() -> None:
+def test_chat_needs_a_login() -> None:
     app.dependency_overrides[get_services] = lambda: None
     response = TestClient(app).post("/chat", json={"message": "hi"})
-    assert response.status_code == 422
+    assert response.status_code == 401
 
 
 def test_default_today_matches_the_seed() -> None:

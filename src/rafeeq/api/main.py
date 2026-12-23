@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from rafeeq.api.approvals import router as approvals_router
 from rafeeq.api.chat import router as chat_router
+from rafeeq.api.login import router as login_router
 from rafeeq.api.services import get_services
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Rafeeq", lifespan=lifespan)
+app.include_router(login_router)
 app.include_router(chat_router)
 app.include_router(approvals_router)
 

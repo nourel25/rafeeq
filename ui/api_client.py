@@ -21,43 +21,58 @@ def parse_sse(lines: Iterable[str]) -> Iterator[tuple[str, dict]]:
             event = "message"
 
 
-def chat_events(customer_id: int, body: dict) -> Iterator[tuple[str, dict]]:
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def post(path: str, body: dict, headers: dict | None = None) -> httpx.Response:
+    return httpx.post(
+        f"{API_URL}{path}", json=body, headers=headers, timeout=TIMEOUT_SECONDS
+    )
+
+
+def get(path: str, token: str) -> httpx.Response:
+    response = httpx.get(
+        f"{API_URL}{path}", headers=bearer(token), timeout=TIMEOUT_SECONDS
+    )
+    return response.raise_for_status()
+
+
+def send_code(phone: str) -> str | None:
+    """The code itself, because the demo has no SMS provider. None if it was not sent."""
+    response = post("/login/code", {"phone": phone})
+    return response.raise_for_status().json()["demo_code"]
+
+
+def log_in(path: str, body: dict) -> dict | None:
+    """The token and the name, or None if the code or password is wrong."""
+    response = post(path, body)
+    if response.status_code == 401:
+        return None
+    return response.raise_for_status().json()
+
+
+def chat_events(token: str, body: dict) -> Iterator[tuple[str, dict]]:
     """`body` has a `message` or a `confirmation`, and the `conversation_id`."""
-    headers = {"X-Customer-Id": str(customer_id)}
     with httpx.stream(
-        "POST", f"{API_URL}/chat", json=body, headers=headers, timeout=TIMEOUT_SECONDS
+        "POST",
+        f"{API_URL}/chat",
+        json=body,
+        headers=bearer(token),
+        timeout=TIMEOUT_SECONDS,
     ) as response:
         response.raise_for_status()
         yield from parse_sse(response.iter_lines())
 
 
-def get_conversation(customer_id: int, conversation_id: str) -> dict:
-    headers = {"X-Customer-Id": str(customer_id)}
-    response = httpx.get(
-        f"{API_URL}/chat/{conversation_id}", headers=headers, timeout=TIMEOUT_SECONDS
-    )
-    return response.raise_for_status().json()
+def get_conversation(token: str, conversation_id: str) -> dict:
+    return get(f"/chat/{conversation_id}", token).json()
 
 
-def staff_headers(staff_key: str) -> dict[str, bytes]:
-    # As bytes, because a key typed in Arabic by mistake is not a valid str header.
-    return {"X-Staff-Key": staff_key.encode()}
+def pending_refunds(token: str) -> list[dict]:
+    return get("/approvals", token).json()
 
 
-def pending_refunds(staff_key: str) -> list[dict]:
-    response = httpx.get(
-        f"{API_URL}/approvals",
-        headers=staff_headers(staff_key),
-        timeout=TIMEOUT_SECONDS,
-    )
-    return response.raise_for_status().json()
-
-
-def decide_refund(staff_key: str, refund_id: int, decision: dict) -> httpx.Response:
+def decide_refund(token: str, refund_id: int, decision: dict) -> httpx.Response:
     """The caller handles the status: 409 means someone decided first."""
-    return httpx.post(
-        f"{API_URL}/approvals/{refund_id}",
-        json=decision,
-        headers=staff_headers(staff_key),
-        timeout=TIMEOUT_SECONDS,
-    )
+    return post(f"/approvals/{refund_id}", decision, bearer(token))

@@ -30,6 +30,11 @@ def engine() -> Engine:
     return engine
 
 
+@pytest.fixture(autouse=True)
+def auth_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTH_SECRET", "only-for-the-tests-and-32-characters-long")
+
+
 @pytest.fixture(scope="module")
 def session(engine: Engine) -> Iterator[Session]:
     with Session(engine) as session:

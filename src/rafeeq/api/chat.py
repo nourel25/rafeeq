@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -21,7 +21,8 @@ from rafeeq.agent.citations import CitationStream, retrieved_sources
 from rafeeq.agent.confirmation import read_confirmation
 from rafeeq.agent.context import Context, thread_id
 from rafeeq.agent.guardrails import mask_card_numbers
-from rafeeq.api.services import Services, get_services
+from rafeeq.api.login import CustomerId, ServicesDep
+from rafeeq.api.services import Services
 from rafeeq.api.tracing import traced
 from rafeeq.db.models import Refund, RefundStatus
 
@@ -39,9 +40,6 @@ Status = Literal[
     "completed", "awaiting_confirmation", "awaiting_approval", "in_progress"
 ]
 ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-# Stands in for a logged-in session until there is real authentication.
-CustomerId = Annotated[int, Header(alias="X-Customer-Id")]
-ServicesDep = Annotated[Services, Depends(get_services)]
 
 
 class Confirmation(BaseModel):

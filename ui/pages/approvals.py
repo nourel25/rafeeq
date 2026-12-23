@@ -3,30 +3,42 @@
 import httpx
 import streamlit as st
 
-from ui.api_client import decide_refund, pending_refunds
+from ui.api_client import decide_refund, log_in, pending_refunds
 from ui.labels import REASONS
 
 st.set_page_config(page_title="موافقات رفيق", page_icon="✅")
 st.title("طلبات استرداد مستنية موافقة")
 
-with st.sidebar:
-    staff = st.text_input("اسم الموظف", max_chars=40)
-    # The page never fills the key in by itself: the customer chat runs in the
-    # same demo app, and anyone who opens it can open this page too.
-    staff_key = st.text_input("مفتاح الموظفين", type="password")
-    st.button("تحديث")
-
-if not staff or not staff_key:
-    st.info("اكتب اسمك ومفتاح الموظفين (STAFF_API_KEY في ملف .env).")
+login = st.session_state.get("staff_login")
+if login is None:
+    with st.form("staff-login"):
+        username = st.text_input("اسم المستخدم", max_chars=40)
+        password = st.text_input("كلمة السر", type="password")
+        submitted = st.form_submit_button("دخول", type="primary")
+    if submitted and username and password:
+        body = {"username": username, "password": password}
+        login = log_in("/login/staff", body)
+        if login is None:
+            st.error("الاسم أو كلمة السر غلط، أو الحساب مقفول لمدة ربع ساعة.")
+        else:
+            st.session_state.staff_login = login
+            st.rerun()
     st.stop()
 
+with st.sidebar:
+    st.write(f"أهلًا، {login['name']}")
+    st.button("تحديث")
+    if st.button("خروج"):
+        del st.session_state.staff_login
+        st.rerun()
+
 try:
-    refunds = pending_refunds(staff_key)
+    refunds = pending_refunds(login["token"])
 except httpx.HTTPStatusError as error:
     if error.response.status_code != 401:
         raise
-    st.error("المفتاح غلط.")
-    st.stop()
+    del st.session_state.staff_login  # The login expired.
+    st.rerun()
 
 if result := st.session_state.pop("last_result", None):
     st.success(result)
@@ -52,8 +64,8 @@ for refund in refunds:
         if rejected and not note.strip():
             st.warning("اكتب سبب الرفض، لأنه بيوصل للعميل.")
         elif approved or rejected:
-            decision = {"approved": approved, "staff": staff, "note": note or None}
-            response = decide_refund(staff_key, refund_id, decision)
+            decision = {"approved": approved, "note": note or None}
+            response = decide_refund(login["token"], refund_id, decision)
             if response.status_code == 409:
                 text = "موظف تاني رد على الطلب ده قبلك."
             else:

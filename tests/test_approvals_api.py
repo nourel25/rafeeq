@@ -17,10 +17,18 @@ from rafeeq.agent.graph import build_graph
 from rafeeq.agent.router import Route
 from rafeeq.api.main import app
 from rafeeq.api.services import Services, get_services
+from rafeeq.auth import create_token
 from rafeeq.db.models import AuditLog, Order, Refund
 from ui.api_client import parse_sse
 
-STAFF = {"X-Staff-Key": "test-staff-key"}
+
+def bearer(role: str, subject: str | int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(role, subject)}"}
+
+
+@pytest.fixture
+def staff() -> dict[str, str]:
+    return bearer("staff", "mona")
 
 
 @pytest.fixture
@@ -34,8 +42,7 @@ def db(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setenv("STAFF_API_KEY", STAFF["X-Staff-Key"])
+def client() -> Iterator[TestClient]:
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -45,7 +52,7 @@ class Customer:
         self.client, self.engine = client, engine
         self.order_id = order_id
         customer_id = db.get(Order, order_id).customer_id
-        self.headers = {"X-Customer-Id": str(customer_id)}
+        self.headers = bearer("customer", customer_id)
 
     def agent_says(self, *replies: AIMessage) -> None:
         model = GenericFakeChatModel(messages=iter(replies), disable_streaming=True)
@@ -123,7 +130,7 @@ def test_typed_reply_needs_a_clear_yes(
     assert refunds(db) == created
 
 
-def test_staff_decision_continues_the_conversation(client, engine, db) -> None:
+def test_staff_decision_continues_the_conversation(client, engine, db, staff) -> None:
     customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
     customer.ask_for_refund()
     waiting = customer.post(message="أيوه")
@@ -133,29 +140,34 @@ def test_staff_decision_continues_the_conversation(client, engine, db) -> None:
     insisting = customer.post(message="أيوه موافق")
     assert insisting["done"]["status"] == "awaiting_approval"
 
-    [item] = client.get("/approvals", headers=STAFF).json()
+    [item] = client.get("/approvals", headers=staff).json()
     assert item["order_id"] == ORDER_ABOVE_REFUND_LIMIT
-    decision = {"approved": True, "staff": "Mona"}
+    decision = {"approved": True}
     url = f"/approvals/{item['refund_id']}"
-    result = client.post(url, json=decision, headers=STAFF)
+    result = client.post(url, json=decision, headers=staff)
     assert result.json() == {
         "refund_id": item["refund_id"],
         "status": "approved",
         "conversation_resumed": True,
     }
+    # The name comes from the login, not from the request.
+    db.rollback()
+    assert db.get(Refund, item["refund_id"]).decided_by == "mona"
     view = customer.view()
     assert view["status"] == "completed"
     assert view["messages"][-1] == {"role": "assistant", "text": "تم الرد على طلبك."}
 
-    assert client.get("/approvals", headers=STAFF).json() == []
-    assert client.post(url, json=decision, headers=STAFF).status_code == 409
+    assert client.get("/approvals", headers=staff).json() == []
+    assert client.post(url, json=decision, headers=staff).status_code == 409
 
 
-def test_decision_survives_a_failed_resume(client, engine, db, monkeypatch) -> None:
+def test_decision_survives_a_failed_resume(
+    client, engine, db, monkeypatch, staff
+) -> None:
     customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
     customer.ask_for_refund()
     customer.post(message="أيوه")
-    [item] = client.get("/approvals", headers=STAFF).json()
+    [item] = client.get("/approvals", headers=staff).json()
 
     def llm_is_down(*args) -> bool:
         raise RuntimeError("llm down")
@@ -163,8 +175,8 @@ def test_decision_survives_a_failed_resume(client, engine, db, monkeypatch) -> N
     monkeypatch.setattr("rafeeq.api.approvals.resume_conversation", llm_is_down)
     result = client.post(
         f"/approvals/{item['refund_id']}",
-        json={"approved": False, "staff": "Mona", "note": "محتاجين صورة"},
-        headers=STAFF,
+        json={"approved": False, "note": "محتاجين صورة"},
+        headers=staff,
     )
     assert result.json()["status"] == "rejected"
     assert result.json()["conversation_resumed"] is False
@@ -173,7 +185,7 @@ def test_decision_survives_a_failed_resume(client, engine, db, monkeypatch) -> N
 
 
 def test_conversation_is_in_progress_until_the_agent_replies(
-    client, engine, db
+    client, engine, db, staff
 ) -> None:
     customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
     args = {"order_id": ORDER_ABOVE_REFUND_LIMIT, "reason": "damaged"}
@@ -182,39 +194,34 @@ def test_conversation_is_in_progress_until_the_agent_replies(
     customer.agent_says(AIMessage(content="", tool_calls=[call]))
     customer.post(message="مكسور")
     customer.post(message="أيوه")
-    [item] = client.get("/approvals", headers=STAFF).json()
+    [item] = client.get("/approvals", headers=staff).json()
     client.post(
         f"/approvals/{item['refund_id']}",
-        json={"approved": True, "staff": "Mona"},
-        headers=STAFF,
+        json={"approved": True},
+        headers=staff,
     )
     assert customer.view()["status"] == "in_progress"
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-Staff-Key": "wrong"}])
-def test_approvals_need_the_staff_key(client, headers: dict) -> None:
+def test_only_staff_can_open_the_approvals(client) -> None:
     app.dependency_overrides[get_services] = lambda: None
-    assert client.get("/approvals", headers=headers).status_code == 401
-    body = {"approved": True, "staff": "me"}
-    assert client.post("/approvals/1", json=body, headers=headers).status_code == 401
+    for headers in ({}, bearer("customer", 1), {"Authorization": "Bearer x"}):
+        assert client.get("/approvals", headers=headers).status_code == 401
+        body = {"approved": True}
+        response = client.post("/approvals/1", json=body, headers=headers)
+        assert response.status_code == 401
 
 
-def test_approvals_are_closed_without_a_configured_key(client, monkeypatch) -> None:
+def test_rejection_needs_a_reason(client, staff) -> None:
     app.dependency_overrides[get_services] = lambda: None
-    monkeypatch.delenv("STAFF_API_KEY")
-    assert client.get("/approvals", headers={"X-Staff-Key": ""}).status_code == 401
-
-
-def test_rejection_needs_a_reason(client) -> None:
-    app.dependency_overrides[get_services] = lambda: None
-    body = json.dumps({"approved": False, "staff": "Mona", "note": " "})
-    assert client.post("/approvals/1", content=body, headers=STAFF).status_code == 422
+    body = json.dumps({"approved": False, "note": " "})
+    assert client.post("/approvals/1", content=body, headers=staff).status_code == 422
 
 
 def test_conversation_is_private_to_its_customer(client, engine, db) -> None:
     customer = Customer(client, engine, db, ORDER_DEFECTIVE_PRODUCT)
     customer.ask_for_refund()
-    assert customer.view({"X-Customer-Id": "150"})["messages"] == []
+    assert customer.view(bearer("customer", 150))["messages"] == []
 
 
 @pytest.mark.parametrize(
@@ -227,5 +234,5 @@ def test_conversation_is_private_to_its_customer(client, engine, db) -> None:
 )
 def test_bad_chat_requests_are_rejected(client, body: dict) -> None:
     app.dependency_overrides[get_services] = lambda: None
-    response = client.post("/chat", json=body, headers={"X-Customer-Id": "1"})
+    response = client.post("/chat", json=body, headers=bearer("customer", 1))
     assert response.status_code == 422
