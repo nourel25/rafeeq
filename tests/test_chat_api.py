@@ -116,7 +116,9 @@ def test_card_numbers_are_never_saved(engine: Engine) -> None:
     post(1, "رجّع الفلوس على 4111 1111 1111 1111", "c1")
     saved = str(list(checkpointer.list(None)))
     assert "[card ending 1111]" in saved
-    assert "4111" not in saved
+    # "4111" alone also turns up in LangGraph's random version numbers.
+    assert "4111 1111" not in saved
+    assert "41111111" not in saved
 
 
 def test_conversation_belongs_to_its_customer(engine: Engine) -> None:
