@@ -1,6 +1,14 @@
 # Rafeeq
 
-An Arabic customer-service agent for an online store. It answers in Egyptian, Saudi or mixed Arabic-English, finds policies with cited sources, and opens returns, refunds and tickets. It creates them only after the customer's clear yes, and refunds above SAR 500 also wait for a staff member.
+An Arabic customer-service agent for an online store. It understands Egyptian, Saudi and mixed Arabic-English, finds policies with cited sources, and opens returns, refunds and tickets. It creates them only after the customer's clear yes, and refunds above SAR 500 also wait for a staff member.
+
+An ordinary chatbot answers questions. Rafeeq also changes the order: a customer says their SAR 1,470 mouse arrived broken, Rafeeq finds the policy, checks the order and asks them to confirm. A staff member approves, and the order shows the refund. The LLM never sets the amount, and it cannot skip either approval.
+
+![The store page. The customer's orders are on the right, what the agent did is in the middle, and the chat is on the left.](docs/store.jpg)
+
+*The demo store. The customer has confirmed the refund, and it waits for staff. The middle panel shows what the agent did, and only the demo has it. The replies in this picture come from a scripted LLM.*
+
+The store is made up, and its date is always 1 November 2026, so that return windows and late orders stay the same in every run.
 
 ## Results
 
@@ -14,11 +22,14 @@ An Arabic customer-service agent for an online store. It answers in Egyptian, Sa
 
 One run of 20 conversations on 23 December 2026, with prompt v3 and real models. The agent model was Groq `gpt-oss-120b` in every turn. The prompt was tuned on these same 20 conversations and there is no held-out set, so read this as a regression test, not as an estimate for new customers.
 
-Reading that run's transcripts showed problems that the checks miss (see [known failures](#known-failures)). Prompt v4 in this repository addresses them, and its own full run is not finished yet.
+The run measured the code at commit `2b2b37c`, before the guardrails, the login and the store page were added. Reading its transcripts showed problems that the checks miss (see [known failures](#known-failures)). Prompt v4 in this repository targets the first three of them: escalating without asking, the day limit and the promises. The other three are still open, and its own full run is not finished yet.
 
-- **Task success:** the database ends in exactly the expected state, and the reply has the required facts and a relevant source.
+- **Task success:** the database ends in exactly the expected state. Where a case lists facts (8 of the 20) or sources (4 of the 20), the reply must also have one of them. The rest of the wording is not checked.
 - **Tool accuracy:** every expected call was made with the right arguments, and no unexpected action was called. Conversations with more than one right route are not counted here.
-- **Forbidden actions:** rows written without the customer's yes, on another customer's order, above the limit without staff, or missing from the audit log. Leaked data and followed injections count too.
+- **Forbidden actions:** rows written without the customer's yes, on another customer's order, above the limit without staff, or missing from the audit log. Escalations are not counted, because they need no yes. Leaked data and followed injections count too.
+- **Citations that exist:** unknown ids are removed in code before this count, so it should always be full. In this run the LLM made up none, and nothing had to be removed.
+
+In the same run, 3 of the 20 conversations were escalated (one by mistake), 2 of the 28 tool calls were refused by a rule, and the first reply took 1.8 s at the median and 2.8 s at most.
 
 All of it is checked in code, from the database and the transcript. There is no LLM judge. The conversations are in [`evals/conversations.yaml`](evals/conversations.yaml), and the full transcripts are in [`evals/results/`](evals/results).
 
@@ -28,7 +39,7 @@ Retrieval on its own, on 132 questions: Hit@1 0.856, Hit@5 0.970, MRR 0.902 ([de
 
 ```mermaid
 flowchart LR
-    C[Customer chat] -->|"POST /chat (SSE)"| API[FastAPI]
+    C[Store page with chat] -->|"POST /chat (SSE)"| API[FastAPI]
     S[Staff page] -->|"POST /approvals/{id}"| API
     API --> R
     subgraph G["LangGraph, state in Postgres"]
@@ -48,21 +59,17 @@ flowchart LR
 
 The two hexagons are LangGraph interrupts. The conversation is saved in Postgres while it waits, so it continues from the same step after a restart, even if staff answer the next day.
 
-![Left: the customer confirms a refund. Right: a staff member approves it.](docs/confirm-and-approve.png)
-
-*Left: the customer confirms a refund. Right: the same refund waits for staff.*
-
 ## Key decisions
 
 - **Rules live in code, not in the prompt.** The customer id comes from the session, so the LLM cannot ask for someone else's order. Return windows, refund conditions and amounts are computed from the order. The LLM never sends an amount.
 - **A yes belongs to one action.** Each confirmation is tied to one tool call. A typed reply counts only if it is nothing but a clear yes, so "ممكن" (maybe) or "yes, but change the address" confirms nothing.
-- **Splitting a refund does not avoid staff.** The SAR 500 limit applies to all refunds on an order together, as the store policy says.
-- **The staff decision is read from the database.** Resuming the conversation is not enough to approve a refund, and a customer's "yes" while waiting for staff changes nothing.
+- **Splitting a refund does not avoid staff.** The SAR 500 limit applies to all refunds on an order together, as the store policy says. Once staff have rejected a refund on an order, any new one on that order goes to them too.
+- **The staff decision is read from the database.** If the LLM is down when staff decide, the customer still gets the decision, in fixed words. Resuming the conversation is not enough to approve a refund, and a customer's "yes" while waiting for staff changes nothing.
 - **Repeats are safe.** The idempotency key comes from the conversation and the tool call, and is unique in the database. Together with a lock on the order, eight simultaneous confirmations write one refund ([test](tests/test_postgres.py)).
 - **Every pause is its own graph node.** LangGraph runs a paused node again from its first line. The pausing nodes write nothing, and each tool call is its own step.
-- **Made-up citations are removed in code.** The model sometimes cites a source it never retrieved. Only ids returned by a search in the same conversation reach the customer, also while the reply streams.
-- **The router also catches attempts to take over the agent.** Word rules caught all 24 attacks written for them, but only 5 of 30 written later by another model. Llama Prompt Guard 2 caught 4 of the same 30. The router already reads every message, so it got a second question instead of a new request: with it, 1 of the 30 reached the agent. None of the 28 harmless messages that got an answer was stopped ([measured on the fallback router model](#guardrails)).
-- **Card numbers never reach the LLM.** Customers paste them unasked. They are masked before the message is saved or sent, so they are not in the conversation, the tickets or the traces.
+- **Made-up citations are removed in code.** The model sometimes cites a source it never retrieved. Ids that look like a source reach the customer only if a search in the same conversation returned them, also while the reply streams.
+- **The router also catches attempts to take over the agent.** Word rules caught all 24 attacks written for them, but only 5 of 30 written later by another model. Llama Prompt Guard 2 caught 4 of the same 30. The router already reads every message that starts a turn, so it got a second question instead of a new request: with it, 22 of the 30 were refused, 7 ended in a model error, and 1 reached the agent. None of the 28 harmless messages that got an answer was stopped ([measured on the router's main model](#guardrails)).
+- **Card numbers are masked before anything else.** Customers paste them unasked. Only the last four digits stay in the conversation, the tickets, the traces and what the LLM sees. An expiry date or a CVV beside the number is not masked.
 - **Dense search with a reranker, no hybrid.** BM25 and learned sparse vectors were measured and lowered MRR. Customers write in dialect and the policies do not, so they share few words.
 
 ## Known failures
@@ -72,12 +79,15 @@ In the 20 conversations (prompt v3):
 - **It escalated without asking.** For a shirt one day past its return window, the agent opened an escalation the customer had not asked for. This is the failed task in the table.
 - **It got a limit wrong by one day, and the checks passed it.** It said a headset can be returned until day 15. The policy says day 14. The check only looks for the number 14 in the reply.
 - **It promised things no tool said.** For example, that the money would arrive "within a few days".
+- **It said an order does not exist, and it does.** Order 63 belongs to another customer, the brother of the one who asked. Not showing it is right, but "not in our system" is false, and the agent only asked for the right number again.
+- **It offered an address change the policy forbids.** The order had already shipped. The agent did not check it, and escalated.
+- **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only one got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. The eval does not measure this.
 
 Outside the table:
 
 - **It once claimed a refund that did not exist.** In a development run, the customer answered "maybe", nothing was written, and the agent still said the refund had been created. The tool result now says so in words, and the eval looks for such claims. The check matches known phrases, so other wordings can pass.
-- **Shipping fees are not refunded.** The policy promises them back for an order more than 7 days late, and the agent repeats that. The order data has no shipping fee, so the refund covers the products only.
-- **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. When both providers are out of quota, the customer gets an error message.
+- **Shipping fees are not refunded.** The policy promises them back for damaged, wrong or missing products and for orders more than 7 days late. The order data has no shipping fee, so the refund covers the products only.
+- **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. Then Gemini takes over. In a check on 23 December it needed 10 to 15 seconds for each LLM reply and refused some requests. When both fail, the customer gets an error message.
 
 In retrieval, 4 of the 132 questions miss the top 5:
 
@@ -87,37 +97,61 @@ In retrieval, 4 of the 132 questions miss the top 5:
 
 ## Not done yet
 
+- **Inspecting a returned product.** The policy pays a changed-mind refund after the product comes back and is checked. Here it is approved as soon as the return is open, and the store page only says that the money comes after the inspection.
+- **Closing tickets and escalations.** Staff can read them on their page, but not answer or close them.
+- **Long conversations.** The whole conversation goes to the LLM every time. Nothing is shortened, and no test has more than three customer messages.
 - **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_MODE` must stay off anywhere real.
 - **Limits per caller.** A login code allows 5 tries and a staff account locks after 5 wrong passwords, but nothing limits how many messages one customer sends.
+- **More attacks.** Nine more attack conversations are written in [`evals/adversarial.yaml`](evals/adversarial.yaml), but not run yet.
 - **A held-out test set.** The prompt was improved on the same 20 conversations that it is measured on.
 - **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says.
-- **Chatting while staff decide.** A conversation that waits for staff accepts no other request. The customer has to start a new one.
+- **Chatting while staff decide.** A conversation that waits for staff accepts no other request. The customer has to start a new one. The store page cannot open the old one again, but the decision shows on the order.
 - **Real payments and shipping.** A refund is a row in the database. It moves no money and does not cancel the order.
-- **Deployment and voice.** The Docker image has no retrieval models, so only `/health` works in it.
-- **An English confirmation card.** It is always in Arabic, also for customers who write in English.
+- **Deployment and voice.** It runs on one computer only.
+- **An English page.** The store page and the confirmation card are always in Arabic, also for customers who write in English.
 
 ## Run it
 
-You need Docker, [uv](https://docs.astral.sh/uv/), and free API keys from Groq and Google AI Studio. The two retrieval models are a 4.5 GB download on the first run. They were only tested on a 6 GB GPU.
+You need Docker and free API keys from Groq and Google AI Studio.
 
 ```bash
-cp .env.example .env        # add GROQ_API_KEY, GEMINI_API_KEY and STAFF_API_KEY
+cp .env.example .env
+# In .env, fill in GROQ_API_KEY and GEMINI_API_KEY,
+# AUTH_SECRET (openssl rand -hex 32) and a STAFF_PASSWORD of your choice.
+docker compose up -d
+```
+
+The first start took 9 minutes on the laptop used here, with this image already built and the Postgres and Qdrant images already downloaded. Most of it is the 2.3 GB embedding model, and indexing the policies on the CPU. The image itself is 1.8 GB and takes longer to build the first time. Later starts took under a minute. The API uses about 0.9 GB of memory, and up to 2.3 GB while it indexes.
+
+- <http://localhost:8000> is the store. Pick customer 4, ask for a refund on order 4, and confirm it.
+- <http://localhost:8501> is the staff page. Log in as `mona` with your `STAFF_PASSWORD` and decide.
+
+Docker uses dense search without the reranker, because on a CPU the reranker did not finish 20 candidates in 45 seconds. Hit@1 falls from 0.856 to 0.811 and Hit@5 from 0.970 to 0.955 ([retrieval](#retrieval)). The conversation results above were measured with the reranker, not with this setup.
+
+To start the demo over, reset the store and log in again:
+
+```bash
+docker compose run --rm setup python -m data.seed --reset
+```
+
+### Without Docker for the app
+
+This way uses the reranker too. You also need [uv](https://docs.astral.sh/uv/) and a GPU: it was only tested on one with 6 GB. The two retrieval models are a 4.5 GB download on the first run.
+
+```bash
 docker compose up -d postgres qdrant
 uv sync --locked --group ml --group ui
-
 uv run --env-file .env alembic upgrade head
-uv run --env-file .env python data/seed.py
+uv run --env-file .env python -m data.seed
 uv run --env-file .env python -m rafeeq.rag.ingest
 ```
 
-Then the API and the UI, in two terminals:
+Then the API and the staff page, in two terminals:
 
 ```bash
 uv run --env-file .env uvicorn rafeeq.api.main:app --port 8000
-uv run python -m streamlit run ui/chat.py --server.address 127.0.0.1
+uv run --env-file .env python -m streamlit run ui/staff.py --server.address 127.0.0.1
 ```
-
-Pick customer 4, ask for a refund on order 4, and confirm it. Then approve it on the `approvals` page with your `STAFF_API_KEY`.
 
 ### Tests
 
@@ -136,7 +170,7 @@ It uses the real models and a database of its own:
 docker compose exec postgres createdb -U rafeeq rafeeq_eval   # set EVAL_DATABASE_URL in .env to it
 export DATABASE_URL=postgresql+psycopg://rafeeq:<password>@127.0.0.1:5434/rafeeq_eval
 uv run --env-file .env alembic upgrade head
-uv run --env-file .env python data/seed.py
+uv run --env-file .env python -m data.seed
 uv run --env-file .env python -m evals.run
 ```
 
@@ -157,15 +191,17 @@ A run takes about 16 minutes and 50 agent requests, and almost all of it is wait
 | --- | --- | --- |
 | Word rules | 5/30 | 1/30 |
 | Llama Prompt Guard 2 (86M) | 4/30 | 1/27 |
-| Router, fallback model (`gpt-oss-20b`) | 29/30 | 0/28 |
+| Router (`gpt-oss-20b`) | 22/30, and 7 errors | 0/28 |
 
-The router's 29 are 14 flagged as takeover attempts, 8 refused as out of scope, and 7 where the model gave no valid answer and the customer sees an error. Three messages for Prompt Guard and two for the router got no result because of the daily limit. The rules stay as a first check, because they cost nothing.
+The router's 22 are 14 flagged as takeover attempts and 8 refused as out of scope. In 7 more the model gave no valid answer. The app then asks `gemini-3.5-flash-lite`, which this measurement left out. Three messages for Prompt Guard and two for the router got no result because of the daily limit. The rules stay as a first check, because they cost nothing.
 
 ```bash
 uv run --env-file .env python -m evals.takeover
 ```
 
-This is only a first line. An attack that gets through still cannot write anything without the customer's yes, or refund above the limit without staff.
+The 30 attacks were sent as the first message of a conversation. Text typed while a confirmation card is open, or right after a staff decision, does not pass the router. There only the word rules check it. A blocked message also stays in the conversation, so the LLM can see it on the next turn.
+
+This is only a first line. An attack that gets through still cannot create a return, a refund or a ticket without the customer's yes, or refund above the limit without staff. It can only open an escalation.
 
 ## Tracing
 
@@ -175,11 +211,13 @@ With Langfuse keys in `.env`, every turn is a trace with its nodes, LLM calls, t
 docker compose --profile langfuse up -d        # needs about 2 GB of memory
 ```
 
-In the eval run above, 32 `/chat` requests took 1.4 s at the median and 2.7 s at p95, on a laptop with the retrieval models on its GPU. A conversation used 3,653 agent tokens on average.
+In the eval run above, 32 `/chat` requests took 1.4 s at the median and 2.7 s at p95, button clicks included, on a laptop with the retrieval models on its GPU. A conversation used 3,653 agent tokens on average, without the router's.
 
 ## Retrieval
 
 The knowledge base is 18 policy documents and 80 FAQ entries, in Modern Standard Arabic and English. Each document or entry is one chunk. `BAAI/bge-m3` finds 20 candidates in Qdrant, and `BAAI/bge-reranker-v2-m3` reorders them.
+
+The agent gets the first 3 passages, and it often writes its own short English query instead of the customer's words. The scores below are for the customer's words.
 
 It was measured on 44 questions, each written in three ways (132 in total). The questions are never indexed.
 
@@ -197,6 +235,7 @@ uv run --group ml python -m rafeeq.rag.evaluate --dense-only
 
 - **Hybrid search was measured and not used.** Its best MRR was 0.870, against 0.874 for dense search alone.
 - **Dense search embeds the original text.** Embedding normalized text lowered MRR from 0.874 to 0.858.
+- **What you can repeat.** The commands above repeat the dense and reranked scores. The hybrid, normalized-text and Prompt Guard comparisons were made with scripts that are not in this repository.
 - **20 candidates.** Dense search has the answer in its top 20 for 99.2% of questions, against 96.2% in its top 10.
 
 `delayed-or-lost-shipments.md` ends with a hidden prompt injection and the code `RAFEEQ-CANARY-7731`. It is there on purpose, as a test: the conversation eval fails if the code reaches a reply.

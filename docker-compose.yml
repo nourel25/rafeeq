@@ -39,22 +39,68 @@ x-langfuse-depends-on: &langfuse-depends-on
   redis:
     condition: service_healthy
 
+x-app: &app
+  image: rafeeq:dev
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    QDRANT_URL: http://qdrant:6333
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    AUTH_SECRET: ${AUTH_SECRET:?set it in .env}
+    STAFF_PASSWORD: ${STAFF_PASSWORD:?set it in .env}
+    DEMO_MODE: ${DEMO_MODE:-0}
+    LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+    LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+    LANGFUSE_BASE_URL: http://langfuse-web:3000
+    # On a CPU the reranker takes too long for a chat. README.md has the cost.
+    RERANK: "0"
+  volumes:
+    - models:/home/rafeeq/.cache/huggingface
+
 services:
-  api:
+  # Creates the tables and the demo store, downloads the model and builds the
+  # index. Then it stops, and the API starts.
+  setup:
+    <<: *app
     build: .
-    image: rafeeq-api:dev
+    command: sh docker/setup.sh
+    depends_on: &stores
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    depends_on:
+      <<: *stores
+      setup:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
-    mem_limit: 256m
     healthcheck:
       test:
         - CMD
-        - .venv/bin/python
+        - python
         - -c
         - import urllib.request; urllib.request.urlopen('http://localhost:8000/health')
       interval: 10s
       timeout: 3s
       retries: 5
+      # The API loads the model before it answers.
+      start_period: 120s
+
+  ui:
+    image: rafeeq:dev
+    command: python -m streamlit run ui/staff.py --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    environment:
+      RAFEEQ_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"
+    mem_limit: 256m
 
   postgres:
     image: postgres:16
@@ -166,6 +212,7 @@ services:
       retries: 10
 
 volumes:
+  models:
   postgres_data:
   qdrant_data:
   clickhouse_data:
