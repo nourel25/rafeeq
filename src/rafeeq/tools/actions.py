@@ -263,6 +263,11 @@ def describe_refund(refund: Refund) -> dict:
     result = {
         "refund_id": refund.id,
         "order_id": refund.order_id,
+        "products": [
+            item.product.name
+            for item in refund.order.items
+            if refund.order_item_id in {None, item.id}
+        ],
         "amount_sar": str(refund.amount),
         "status": refund.status.value,
     }

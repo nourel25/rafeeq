@@ -172,6 +172,25 @@ def test_decision_survives_a_failed_resume(client, engine, db, monkeypatch) -> N
     assert customer.post(message="في جديد؟")["done"]["status"] == "completed"
 
 
+def test_conversation_is_in_progress_until_the_agent_replies(
+    client, engine, db
+) -> None:
+    customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
+    args = {"order_id": ORDER_ABOVE_REFUND_LIMIT, "reason": "damaged"}
+    call = {"name": "request_refund", "args": args, "id": "call-1"}
+    # The LLM has nothing to say after the decision, so its step fails.
+    customer.agent_says(AIMessage(content="", tool_calls=[call]))
+    customer.post(message="مكسور")
+    customer.post(message="أيوه")
+    [item] = client.get("/approvals", headers=STAFF).json()
+    client.post(
+        f"/approvals/{item['refund_id']}",
+        json={"approved": True, "staff": "Mona"},
+        headers=STAFF,
+    )
+    assert customer.view()["status"] == "in_progress"
+
+
 @pytest.mark.parametrize("headers", [{}, {"X-Staff-Key": "wrong"}])
 def test_approvals_need_the_staff_key(client, headers: dict) -> None:
     app.dependency_overrides[get_services] = lambda: None

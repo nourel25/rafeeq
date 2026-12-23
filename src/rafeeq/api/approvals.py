@@ -15,7 +15,7 @@ from rafeeq.api.chat import ServicesDep, graph_config, pause_of
 from rafeeq.api.services import Services
 from rafeeq.config import staff_api_key
 from rafeeq.db.models import Refund, RefundStatus
-from rafeeq.tools.actions import decide_refund
+from rafeeq.tools.actions import decide_refund, describe_refund
 
 logger = logging.getLogger(__name__)
 
@@ -77,11 +77,7 @@ def pending(services: ServicesDep) -> list[PendingRefund]:
                 order_id=refund.order_id,
                 customer_id=refund.order.customer_id,
                 customer_name=refund.order.customer.name,
-                products=[
-                    item.product.name
-                    for item in refund.order.items
-                    if refund.order_item_id in {None, item.id}
-                ],
+                products=describe_refund(refund)["products"],
                 amount_sar=refund.amount,
                 reason=refund.reason,
                 created_at=refund.created_at,

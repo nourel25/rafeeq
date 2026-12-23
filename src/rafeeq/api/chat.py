@@ -31,7 +31,10 @@ WAITING_FOR_STAFF = (
 )
 STALE_CONFIRMATION = "الطلب ده مش مستني تأكيد دلوقتي."
 
-Status = Literal["completed", "awaiting_confirmation", "awaiting_approval"]
+# in_progress shows up only in GET: the agent is still working on its reply.
+Status = Literal[
+    "completed", "awaiting_confirmation", "awaiting_approval", "in_progress"
+]
 ConversationId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 # Stands in for a logged-in session until there is real authentication.
 CustomerId = Annotated[int, Header(alias="X-Customer-Id")]
@@ -78,9 +81,10 @@ def pause_of(state: StateSnapshot) -> dict | None:
     return state.interrupts[0].value if state.interrupts else None
 
 
-def status_of(pause: dict | None) -> Status:
+def status_of(state: StateSnapshot) -> Status:
+    pause = pause_of(state)
     if pause is None:
-        return "completed"
+        return "in_progress" if state.next else "completed"
     if pause["type"] == "confirmation":
         return "awaiting_confirmation"
     return "awaiting_approval"
@@ -152,8 +156,7 @@ def chat_events(
                 yield event
 
         state = services.graph.get_state(config)
-        pause = pause_of(state)
-        status = status_of(pause)
+        pause, status = pause_of(state), status_of(state)
         last = state.values["messages"][-1]
         reply = last.text if isinstance(last, AIMessage) else ""
         if status == "awaiting_approval":
@@ -189,8 +192,7 @@ def conversation(
 ) -> ConversationView:
     """The conversation so far. The UI uses it to pick up a staff decision."""
     state = services.graph.get_state(graph_config(customer_id, conversation_id))
-    pause = pause_of(state)
-    status = status_of(pause)
+    pause, status = pause_of(state), status_of(state)
     turns = [
         Turn(role="user" if isinstance(m, HumanMessage) else "assistant", text=m.text)
         for m in state.values.get("messages", [])
