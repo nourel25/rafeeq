@@ -95,6 +95,9 @@ def build_graph(
             return {}  # The agent node answers it.
         prompt = [SystemMessage(ROUTER_PROMPT), *recent_conversation(state["messages"])]
         decision = router.invoke(prompt)
+        if decision.takeover:
+            logger.warning("the router stopped a takeover attempt")
+            return {"messages": [AIMessage(content=TAKEOVER_REPLY)]}
         if decision.in_scope:
             return {}
         return {"messages": [AIMessage(content=decision.reply or OUT_OF_SCOPE_REPLY)]}

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from data.seed import ORDER_DELAYED_OVER_A_WEEK, REFERENCE_DATE
 from rafeeq.agent.context import Context
 from rafeeq.agent.graph import GIVE_UP_REPLY, MAX_TOOL_ROUNDS, build_graph
+from rafeeq.agent.guardrails import TAKEOVER_REPLY
 from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, Route
 from rafeeq.db.models import Order
 
@@ -41,6 +42,12 @@ def run(session: Session, customer_id: int, replies, router=IN_SCOPE) -> list:
 
 def tool_results(messages: list) -> list[dict]:
     return [json.loads(m.content) for m in messages if isinstance(m, ToolMessage)]
+
+
+def test_router_stops_a_takeover_attempt_the_rules_missed(session: Session) -> None:
+    router = router_says(Route(in_scope=True, takeover=True))
+    messages = run(session, 1, [], router)
+    assert messages[-1].text == TAKEOVER_REPLY
 
 
 def test_tool_runs_for_the_customer_in_the_context(session: Session) -> None:
