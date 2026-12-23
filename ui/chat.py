@@ -7,8 +7,15 @@ uv run --group ui python -m streamlit run ui/chat.py --server.address 127.0.0.1
 import httpx
 import streamlit as st
 
-from ui.api_client import chat_events, get_conversation, log_in, send_code
-from ui.labels import confirmation_lines
+from ui.api_client import (
+    chat_events,
+    get_conversation,
+    get_steps,
+    log_in,
+    send_code,
+)
+from ui.labels import RTL_CSS, confirmation_lines
+from ui.steps import turn_lines
 
 # Phone numbers from data/seed.py.
 DEMO_CUSTOMERS = {
@@ -24,17 +31,6 @@ TOOL_LABELS = {
     "check_return_eligibility": "بتأكد إذا كان ينفع يترجع...",
     "escalate_to_human": "بحوّلك لموظف...",
 }
-# Each paragraph takes its direction from its first letter, so Arabic reads
-# right to left and English left to right.
-BIDI_CSS = """
-<style>
-[data-testid="stChatMessageContent"], [data-testid="stChatInput"] textarea,
-[data-testid="stMarkdownContainer"] {
-    unicode-bidi: plaintext;
-    text-align: start;
-}
-</style>
-"""
 state = st.session_state
 
 
@@ -129,8 +125,21 @@ def wait_for_staff() -> None:
     st.rerun()
 
 
+def show_steps() -> None:
+    """What happened behind the last reply, and behind the earlier ones when opened."""
+    turns = get_steps(state.login["token"], state.conversation_id)
+    if not turns:
+        return
+    st.subheader("ورا الكواليس")
+    *earlier, last = turns
+    st.markdown("\n\n".join(turn_lines(last)))
+    for turn in reversed(earlier):
+        with st.expander(turn["message"][:40]):
+            st.markdown("\n\n".join(turn_lines(turn)))
+
+
 st.set_page_config(page_title="رفيق", page_icon="💬")
-st.markdown(BIDI_CSS, unsafe_allow_html=True)
+st.markdown(RTL_CSS, unsafe_allow_html=True)
 if "login" not in state:
     log_out()
 
@@ -144,6 +153,8 @@ with st.sidebar:
     st.write(f"أهلًا، {state.login['name']}")
     st.button("محادثة جديدة", on_click=start_new_conversation)
     st.button("خروج", on_click=log_out)
+    if state.conversation_id:
+        show_steps()
 
 for role, text in state.messages:
     st.chat_message(role).markdown(text)

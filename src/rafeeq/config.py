@@ -34,6 +34,7 @@ def auth_secret() -> str:
     return secret
 
 
-def demo_login() -> bool:
-    """Whether /login/code may show the code, because no SMS provider is connected."""
-    return os.environ.get("DEMO_LOGIN") == "1"
+def demo_mode() -> bool:
+    """Whether to show the login code, because no SMS provider is connected, and what
+    the agent did behind each reply."""
+    return os.environ.get("DEMO_MODE") == "1"

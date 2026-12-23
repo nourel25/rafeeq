@@ -87,7 +87,7 @@ In retrieval, 4 of the 132 questions miss the top 5:
 
 ## Not done yet
 
-- **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_LOGIN` must stay off anywhere real.
+- **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_MODE` must stay off anywhere real.
 - **Limits per caller.** A login code allows 5 tries and a staff account locks after 5 wrong passwords, but nothing limits how many messages one customer sends.
 - **A held-out test set.** The prompt was improved on the same 20 conversations that it is measured on.
 - **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says.

@@ -69,6 +69,16 @@ def get_conversation(token: str, conversation_id: str) -> dict:
     return get(f"/chat/{conversation_id}", token).json()
 
 
+def get_steps(token: str, conversation_id: str) -> list[dict]:
+    """What the agent did for each message. Empty when the API is not in demo mode."""
+    try:
+        return get(f"/chat/{conversation_id}/steps", token).json()
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 404:
+            raise
+        return []
+
+
 def pending_refunds(token: str) -> list[dict]:
     return get("/approvals", token).json()
 

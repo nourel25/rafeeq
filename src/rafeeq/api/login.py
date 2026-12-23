@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from rafeeq import auth
 from rafeeq.api.services import Services, get_services
-from rafeeq.config import demo_login
+from rafeeq.config import demo_mode
 
 router = APIRouter(prefix="/login")
 ServicesDep = Annotated[Services, Depends(get_services)]
@@ -62,7 +62,7 @@ class LoggedIn(BaseModel):
 def send_code(request: CodeRequest, services: ServicesDep) -> CodeSent:
     """With an SMS provider the answer is the same for a phone we do not know. In
     the demo there is none, so the code comes back here."""
-    if not demo_login():
+    if not demo_mode():
         raise HTTPException(503, "no SMS provider is connected")
     with services.sessions() as db:
         return CodeSent(demo_code=auth.new_login_code(db, request.phone))

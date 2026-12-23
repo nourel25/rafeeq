@@ -15,6 +15,20 @@ REASONS = {
 }
 
 
+# The page runs from right to left. Inside it, each paragraph takes its direction from
+# its first letter, so an English reply still reads from left to right.
+RTL_CSS = """
+<style>
+[data-testid="stMain"], [data-testid="stSidebarUserContent"] { direction: rtl; }
+[data-testid="stHeading"] * { text-align: right; }
+[data-testid="stMarkdownContainer"] p, [data-testid="stCaptionContainer"] p, [data-testid="stChatInput"] textarea {
+    unicode-bidi: plaintext;
+    text-align: start;
+}
+</style>
+"""
+
+
 def confirmation_lines(action: dict) -> list[str]:
     """What the customer agrees to. Built from the checked action, not by the LLM."""
     lines = [f"**{ACTIONS[action['action']]}**"]

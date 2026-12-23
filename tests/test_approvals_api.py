@@ -20,6 +20,7 @@ from rafeeq.api.services import Services, get_services
 from rafeeq.auth import create_token
 from rafeeq.db.models import AuditLog, Order, Refund
 from ui.api_client import parse_sse
+from ui.steps import step_line
 
 
 def bearer(role: str, subject: str | int) -> dict[str, str]:
@@ -159,6 +160,47 @@ def test_staff_decision_continues_the_conversation(client, engine, db, staff) ->
 
     assert client.get("/approvals", headers=staff).json() == []
     assert client.post(url, json=decision, headers=staff).status_code == 409
+
+
+def test_steps_show_who_the_refund_waits_for(
+    client, engine, db, staff, monkeypatch
+) -> None:
+    monkeypatch.setenv("DEMO_MODE", "1")
+    customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
+
+    def refund_step() -> tuple[dict, str]:
+        [turn] = client.get("/chat/c1/steps", headers=customer.headers).json()
+        [step] = turn["steps"]
+        return step, step_line(step)
+
+    customer.ask_for_refund()
+    step, line = refund_step()
+    assert (step["tool"], step["waits_for"]) == ("request_refund", "customer")
+    assert "مستني تأكيد العميل" in line
+
+    customer.post(message="أيوه")
+    step, line = refund_step()
+    assert step["waits_for"] == "staff"
+    assert step["result"]["amount_sar"] in line
+
+    client.post(
+        f"/approvals/{step['result']['refund_id']}",
+        json={"approved": False, "note": "محتاجين صورة"},
+        headers=staff,
+    )
+    step, line = refund_step()
+    assert step["waits_for"] is None
+    assert "الموظف mona رفض" in line
+
+    other = bearer("customer", 150)
+    assert client.get("/chat/c1/steps", headers=other).json() == []
+
+
+def test_steps_are_hidden_outside_the_demo(client, monkeypatch) -> None:
+    app.dependency_overrides[get_services] = lambda: None
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    response = client.get("/chat/c1/steps", headers=bearer("customer", 1))
+    assert response.status_code == 404
 
 
 def test_decision_survives_a_failed_resume(

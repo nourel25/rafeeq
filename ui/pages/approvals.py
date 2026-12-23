@@ -4,9 +4,10 @@ import httpx
 import streamlit as st
 
 from ui.api_client import decide_refund, log_in, pending_refunds
-from ui.labels import REASONS
+from ui.labels import REASONS, RTL_CSS
 
 st.set_page_config(page_title="موافقات رفيق", page_icon="✅")
+st.markdown(RTL_CSS, unsafe_allow_html=True)
 st.title("طلبات استرداد مستنية موافقة")
 
 login = st.session_state.get("staff_login")

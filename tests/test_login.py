@@ -30,7 +30,7 @@ def db(engine: Engine) -> Iterator[Session]:
 def client(
     db: Session, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
-    monkeypatch.setenv("DEMO_LOGIN", "1")
+    monkeypatch.setenv("DEMO_MODE", "1")
     services = SimpleNamespace(sessions=sessionmaker(engine))
     app.dependency_overrides[get_services] = lambda: services
     yield TestClient(app)
@@ -90,7 +90,7 @@ def test_a_code_is_for_one_phone_and_is_not_sent_twice_in_a_minute(
 def test_no_codes_without_a_way_to_send_them(
     client: TestClient, phone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("DEMO_LOGIN")
+    monkeypatch.delenv("DEMO_MODE")
     assert client.post("/login/code", json={"phone": phone}).status_code == 503
 
 
