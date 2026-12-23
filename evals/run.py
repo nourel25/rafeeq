@@ -2,6 +2,7 @@
 
     uv run --group ml --env-file .env python -m evals.run
     uv run --group ml --env-file .env python -m evals.run --only refund-under-limit
+    uv run python -m evals.run --report evals/results/prompt-v4-*.json
 
 It uses the real models, and a database of its own (EVAL_DATABASE_URL, whose name
 must end in _eval), because it empties the action tables before each conversation.
@@ -343,7 +344,14 @@ def main() -> int:
     parser.add_argument(
         "--resume", action="store_true", help="keep the results already in --out"
     )
+    parser.add_argument(
+        "--report", nargs="+", type=Path, help="only print the table for these results"
+    )
     args = parser.parse_args()
+    if args.report:
+        runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.report]
+        print(summary_table([r for run in runs for r in run["results"]]))
+        return 0
 
     url = os.environ["EVAL_DATABASE_URL"]
     if not (make_url(url).database or "").endswith("_eval"):
