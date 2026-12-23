@@ -6,7 +6,7 @@ ACTIONS = {
     "create_ticket": "فتح تذكرة متابعة",
 }
 REASONS = {
-    "changed_mind": "العميل غيّر رأيه",
+    "changed_mind": "تغيير الرأي",
     "damaged": "منتج تالف",
     "wrong_item": "منتج غلط",
     "missing_item": "منتج ناقص",
@@ -32,7 +32,7 @@ def confirmation_lines(action: dict) -> list[str]:
     if action.get("description"):
         lines.append(f"التفاصيل: {action['description']}")
     if action.get("needs_staff_approval"):
-        lines.append("الطلب ده هيتراجع من موظف بعد تأكيدك.")
+        lines.append("موظف هيراجع الطلب ده بعد تأكيدك.")
     if action["action"] == "create_return":
         lines.append("المنتج لازم يكون غير مستخدم وبتغليفه الأصلي.")
         lines.append("الشحن العكسي عليك، إلا لو الطلب كان متأخر.")

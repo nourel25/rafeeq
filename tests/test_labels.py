@@ -43,6 +43,9 @@ def test_an_unconfirmed_action_never_looks_done() -> None:
     line = step_line(Step("request_refund", {"order_id": 4}, declined))
     assert "مفيش حاجة اتعملت" in line
     assert "ما اتنفّذش" in step_line(Step("request_refund", {"order_id": 4}, None))
+    # Other calls in the same message are dropped with it.
+    for tool in ("get_order_status", "search_policies", "escalate_to_human"):
+        assert "ما اتنفّذش" in step_line(Step(tool, {}, declined))
 
 
 def test_a_large_refund_names_the_staff_member_who_approved_it() -> None:

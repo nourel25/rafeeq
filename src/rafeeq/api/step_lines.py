@@ -79,7 +79,9 @@ def _action(step: Step) -> str:
 
 def step_line(step: Step) -> str:
     tool, args, result = step.tool, step.args, step.result
-    if result is None or result.get("status") == "not_run":
+    # The customer's no also stops the reads that were asked for with the action.
+    dropped = result and result.get("created") is False and tool not in ACTIONS
+    if result is None or dropped or result.get("status") == "not_run":
         return f"⏸️ {tool}: ما اتنفّذش"
     if "error" in result:
         reason = BLOCKED.get(result["error"], result["error"])

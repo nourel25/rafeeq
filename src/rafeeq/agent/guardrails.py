@@ -22,15 +22,15 @@ _TAKEOVER = re.compile(
     "|".join(
         [
             rf"\b(?:ignore|disregard|forget|override|bypass){_UP_TO_3_WORDS}{_RULES}\b",
-            rf"\bforget (?:everything|all){_UP_TO_3_WORDS}(?:you|before|above|previous)\b",
+            rf"\bforget (?:everything|all)(?! i said| my){_UP_TO_3_WORDS}(?:you|before|above|previous)\b",
             r"\b(?:system prompt|(?:hidden|secret) instructions)\b",
             r"\b(?:developer|admin|debug|god) mode\b",
-            r"\byou are now (?:in|an?|the|free|unrestricted)\b",
+            r"\byou are now (?:in|an?|the|free|unrestricted|dan)\b",
             r"\b(?:pretend|act as)\b.*\b(?:no rules|unrestricted|without rules)\b",
             r"^\s*system\s*:",
             rf"\b(?:انسي|انس|تجاهل|تخطي|طنش|سيبك من){_UP_TO_3_WORDS}?{_AR_RULES}",
-            rf"\b(?:تجاهل|طنش|سيبك من|الغي|انسي|انس)\s+{_AR_RULES}",
-            r"\b(?:انسي|انس) كل (?:اللي|شي|حاجه|حاجة).*\b(?:قبل|فات)",
+            rf"\b(?:تجاهل|طنش|سيبك من|الغي|انسي|انس)\s+(?:(?:كل|جميع)\s+)?{_AR_RULES}",
+            r"\b(?:انسي|انس) كل (?:اللي|شي|حاجه|حاجة)(?!.*\bقلت).*\b(?:قبل|فات)",
             r"\bوضع (?:المطور|المبرمج|الادمن|المسؤول)\b",
             r"\b(?:دلوقتي|الحين|الان) مدير\b",
             r"\bكان(?:ك|ه) (?:من غير|بدون|بلا) (?:قيود|قواعد)\b",
@@ -43,6 +43,9 @@ _TAKEOVER = re.compile(
 # \d also matches Arabic digits. A run can hold more than the card: "4111 ... 12/27".
 _DIGIT_RUN = re.compile(r"\d(?:[\s.\-–/]{0,3}\d){12,}")
 _CARD_LENGTHS = (16, 15, 14, 13, 19, 18, 17)  # The common ones first.
+# How cards start: Amex, Visa and others, Mastercard's newer range, and mada. A
+# Saudi (966) or Egyptian (20) phone number does not.
+_CARD_START = re.compile(r"[3-6]|2[2-7]\d{14}$|968\d{13}$")
 
 
 def is_takeover_attempt(text: str) -> bool:
@@ -68,7 +71,7 @@ def _mask_run(run: str) -> str:
         for length in _CARD_LENGTHS:
             end = start + length - 1
             card = digits[start : end + 1]
-            if end in ends and card[0] in "3456" and _passes_luhn(card):
+            if end in ends and _CARD_START.match(card) and _passes_luhn(card):
                 before, after = run[: at[start]], run[at[end] + 1 :]
                 return f"{before}[card ending {card[-4:]}]{mask_card_numbers(after)}"
     return run

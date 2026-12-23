@@ -33,6 +33,7 @@ from sqlalchemy.engine import make_url
 from evals import scoring
 from evals.sse import parse_sse
 from rafeeq.agent.context import Context
+from rafeeq.agent.graph import GIVE_UP_REPLY
 from rafeeq.agent.prompts import SYSTEM_PROMPT_VERSION
 from rafeeq.agent.tools import idempotency_key
 from rafeeq.api.chat import graph_config
@@ -194,6 +195,8 @@ class Conversation:
             if not result.json()["conversation_resumed"]:
                 raise ProviderError("the conversation did not resume")
             last = self.state_messages()[-1]
+            if not last.response_metadata and last.text != GIVE_UP_REPLY:
+                raise ProviderError("the LLM did not write the reply")
             self.replies.append(last.text)
 
     def run(self) -> None:

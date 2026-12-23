@@ -240,6 +240,27 @@ def test_customer_hears_the_decision_even_when_the_llm_is_down(
     assert "محتاجين صورة" in view["messages"][-1]["text"]
 
 
+def test_staff_see_that_the_order_was_rejected_before(
+    client, engine, db, staff
+) -> None:
+    customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
+    args = {"order_id": ORDER_ABOVE_REFUND_LIMIT, "reason": "damaged"}
+    call = {"name": "request_refund", "args": args, "id": "call-1"}
+    seen = []
+    for conversation_id in ("c1", "c2"):
+        customer.agent_says(AIMessage(content="", tool_calls=[call]), AIMessage("تمام"))
+        customer.post(conversation_id=conversation_id, message="مكسور")
+        customer.post(conversation_id=conversation_id, message="أيوه")
+        [item] = client.get("/approvals", headers=staff).json()
+        seen.append(item["earlier_rejection"])
+        client.post(
+            f"/approvals/{item['refund_id']}",
+            json={"approved": False, "note": "محتاجين صورة"},
+            headers=staff,
+        )
+    assert seen == [None, "محتاجين صورة"]
+
+
 def test_staff_see_the_open_escalations(client, engine, db, staff) -> None:
     customer = Customer(client, engine, db, ORDER_DEFECTIVE_PRODUCT)
     call = {"name": "escalate_to_human", "args": {"summary": "عايز مدير"}, "id": "c"}
@@ -247,6 +268,7 @@ def test_staff_see_the_open_escalations(client, engine, db, staff) -> None:
     customer.post(message="عايز أكلم مدير")
     [case] = client.get("/approvals/cases", headers=staff).json()
     assert (case["kind"], case["text"]) == ("escalation", "عايز مدير")
+    assert case["customer_phone"].startswith("+")
     assert client.get("/approvals/cases", headers=customer.headers).status_code == 401
 
 

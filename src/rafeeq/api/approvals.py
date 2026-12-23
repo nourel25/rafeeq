@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from rafeeq.api.chat import graph_config, pause_of
 from rafeeq.api.login import ServicesDep, StaffName, current_staff
@@ -43,6 +44,7 @@ class PendingRefund(BaseModel):
     products: list[str]
     amount_sar: Decimal
     reason: str
+    earlier_rejection: str | None  # The staff note on the last one, if any.
     created_at: datetime
 
 
@@ -53,6 +55,7 @@ class OpenCase(BaseModel):
     case_id: int
     customer_id: int
     customer_name: str
+    customer_phone: str
     order_id: int | None
     text: str
     created_at: datetime
@@ -76,6 +79,15 @@ class DecisionResult(BaseModel):
     conversation_resumed: bool
 
 
+def last_rejection(db: Session, order_id: int) -> str | None:
+    return db.scalar(
+        select(Refund.decision_note)
+        .where(Refund.order_id == order_id, Refund.status == RefundStatus.REJECTED)
+        .order_by(Refund.id.desc())
+        .limit(1)
+    )
+
+
 @router.get("")
 def pending(services: ServicesDep) -> list[PendingRefund]:
     with services.sessions() as db:
@@ -93,6 +105,7 @@ def pending(services: ServicesDep) -> list[PendingRefund]:
                 products=describe_refund(refund)["products"],
                 amount_sar=refund.amount,
                 reason=refund.reason,
+                earlier_rejection=last_rejection(db, refund.order_id),
                 created_at=refund.created_at,
             )
             for refund in refunds
@@ -106,11 +119,11 @@ def open_cases(services: ServicesDep) -> list[OpenCase]:
     with services.sessions() as db:
         for kind, model in (("ticket", Ticket), ("escalation", Escalation)):
             rows = db.execute(
-                select(model, Customer.name)
+                select(model, Customer.name, Customer.phone)
                 .join(Customer, Customer.id == model.customer_id)
                 .where(model.status == CaseStatus.OPEN)
             )
-            for row, name in rows:
+            for row, name, phone in rows:
                 is_ticket = kind == "ticket"
                 cases.append(
                     OpenCase(
@@ -118,6 +131,7 @@ def open_cases(services: ServicesDep) -> list[OpenCase]:
                         case_id=row.id,
                         customer_id=row.customer_id,
                         customer_name=name,
+                        customer_phone=phone,
                         order_id=row.order_id if is_ticket else None,
                         text=row.description if is_ticket else row.summary,
                         created_at=row.created_at,

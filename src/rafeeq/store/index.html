@@ -18,7 +18,7 @@
   <main>
     <section id="login" class="login" hidden>
       <h1>ادخل على حسابك</h1>
-      <p>بعد الدخول هتلاقي طلباتك ومعاها رفيق. بيرد على أسئلتك، وبيفتح الاسترجاع والاسترداد بعد ما تأكد بنفسك.</p>
+      <p>بعد الدخول هتلاقي طلباتك ومعاها رفيق، مساعد المتجر بالذكاء الاصطناعي. بيرد على أسئلتك، وبيفتح الاسترجاع والاسترداد بعد ما تأكد بنفسك، والمبالغ الكبيرة بيراجعها موظف.</p>
       <p id="login-note" role="status"></p>
       <form id="phone-form">
         <label for="phone">اختار عميل تجريبي</label>
@@ -33,7 +33,7 @@
     </section>
 
     <section id="orders-section" hidden>
-      <h1>طلباتي</h1>
+      <h1 id="orders-title" tabindex="-1">طلباتي</h1>
       <div id="orders"></div>
     </section>
   </main>
@@ -51,7 +51,7 @@
     </div>
     <div class="talk">
       <div class="chat-head">
-        <h2>رفيق</h2>
+        <h2>رفيق <small>مساعد ذكي</small></h2>
         <button id="toggle-behind" class="quiet" aria-pressed="true" hidden>ورا الكواليس</button>
         <button id="new-chat" class="quiet">محادثة جديدة</button>
         <button id="close-chat" class="quiet" aria-label="اقفل المحادثة">✕</button>

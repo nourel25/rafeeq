@@ -4,6 +4,8 @@ Run the API first, then:
 uv run --group ui python -m streamlit run ui/staff.py --server.address 127.0.0.1
 """
 
+from datetime import datetime
+
 import httpx
 import streamlit as st
 
@@ -74,6 +76,9 @@ for refund in refunds:
             f"المنتج: {'، '.join(refund['products'])}  \n"
             f"السبب: {REASONS.get(refund['reason'], refund['reason'])}"
         )
+        if refund["earlier_rejection"]:
+            st.warning("اترفض قبل كده على نفس الطلب:")
+            st.text(refund["earlier_rejection"])
         note = st.text_input("ملاحظة (مطلوبة للرفض)", key=f"note-{refund_id}")
         approve, reject = st.columns(2)
         approved = approve.button(
@@ -102,6 +107,8 @@ for case in cases:
     with st.container(border=True):
         st.markdown(
             f"**{kind} رقم {case['case_id']}**{order}  \n"
-            f"العميل: {case['customer_name']} (رقم {case['customer_id']})"
+            f"العميل: {case['customer_name']} (رقم {case['customer_id']})  \n"
+            f"الموبايل: \u2066{case['customer_phone']}\u2069  \n"
+            f"من: {datetime.fromisoformat(case['created_at']):%Y-%m-%d %H:%M} UTC"
         )
         st.text(case["text"])

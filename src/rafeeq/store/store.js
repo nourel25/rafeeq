@@ -3,11 +3,52 @@
 
 const DEMO_CUSTOMERS = [
   // The special cases in data/seed.py. The order is shown first.
-  { phone: "+201000000004", order: 4, label: "عميل 4: منتج غالي محتاج موافقة موظف" },
-  { phone: "+201000000002", order: 2, label: "عميل 2: طلب اتسلّم من أيام" },
-  { phone: "+966500000001", order: 1, label: "عميل 1: طلب متأخر أكتر من أسبوع" },
-  { phone: "+966500000003", order: 3, label: "عميل 3: طلب فات ميعاد استرجاعه بيوم" },
+  {
+    phone: "+201000000004",
+    order: 4,
+    label: "عميل 4: استرداد كبير محتاج موافقة موظف",
+    questions: ["الماوس في طلب رقم 4 وصل مكسور وعايز فلوسي", "طلبي رقم 64 فين؟"],
+  },
+  {
+    phone: "+201000000002",
+    order: 2,
+    label: "عميل 2: استرداد صغير من غير موافقة موظف",
+    questions: ["الكيبورد في طلب رقم 2 وصل مكسور وعايز فلوسي", "طلبي رقم 436 فين؟"],
+  },
+  {
+    phone: "+966500000001",
+    order: 1,
+    label: "عميل 1: طلب متأخر أكتر من أسبوع",
+    questions: ["طلبي رقم 1 متأخر، وأبغى أسترد فلوسي", "وين طلبي رقم 1؟"],
+  },
+  {
+    phone: "+966500000003",
+    order: 3,
+    label: "عميل 3: طلب فات ميعاد استرجاعه بيوم",
+    questions: ["أبغى أرجّع القميص اللي في طلب رقم 3", "كم مدة ضمان الراوتر؟"],
+  },
 ];
+// The titles of data/kb/policies, for the sources in a reply.
+const POLICY_TITLES = {
+  "data-requests": "طلبات البيانات الشخصية",
+  "delayed-or-lost-shipments": "تأخر الشحنة أو ضياعها",
+  "failed-payments": "فشل الدفع",
+  invoices: "الفواتير",
+  "order-tracking": "تتبع الطلب",
+  "payment-methods": "طرق الدفع",
+  "privacy-policy": "سياسة الخصوصية",
+  "refund-approval": "حد موافقة الموظف",
+  "refund-damaged-or-wrong": "المنتج التالف أو الخاطئ",
+  "refund-methods-timeline": "طرق ومدة الاسترداد",
+  "return-process": "خطوات الاسترجاع",
+  "returns-clothing": "استرجاع الملابس",
+  "returns-consumables": "المنتجات الاستهلاكية",
+  "returns-electronics": "استرجاع الإلكترونيات",
+  "returns-general": "سياسة الاسترجاع",
+  "shipping-rates-times": "أسعار ومواعيد الشحن",
+  "warranty-claims": "مطالبة الضمان",
+  "warranty-electronics": "ضمان الإلكترونيات",
+};
 const TOOL_ACTIVITY = {
   search_policies: "بيدوّر في السياسات",
   get_order_status: "بيشوف حالة الطلب",
@@ -34,7 +75,7 @@ const CONFIRM_BUTTON = {
   create_ticket: "أؤكد فتح التذكرة",
 };
 const STAFF_CHECK_MS = 4000;
-const LAST_CHECKS = 8; // How long the reply may take once staff have decided.
+const LAST_CHECKS = 25; // The LLMs may take about 90 seconds to fail after a decision.
 const FOCUS_MS = 4000;
 const STAFF_PAGE_PORT = 8501;
 const WIDE = window.matchMedia("(min-width: 60.01rem)");
@@ -50,6 +91,8 @@ const session = {
 };
 let stamps = {}; // The last stamps on each product, to animate only a new one.
 let staffTimer = null;
+let ordersTimer = null;
+let shownOrders = ""; // The last answer of /orders, to redraw only what changed.
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -80,6 +123,8 @@ async function api(path, { body, token = session.get("token") } = {}) {
 /** Take everything about the customer off the screen. */
 function leave(note = "") {
   clearTimeout(staffTimer);
+  clearTimeout(ordersTimer);
+  shownOrders = "";
   sessionStorage.removeItem("token");
   stamps = {};
   for (const id of ["orders", "messages", "steps"]) $(id).replaceChildren();
@@ -129,11 +174,13 @@ $("code-form").addEventListener("submit", async (event) => {
   session.set("token", token);
   session.set("name", name);
   await start();
+  $("orders-title").focus();
 });
 
 $("log-out").addEventListener("click", () => {
   leave();
   sessionStorage.clear();
+  location.reload(); // Drops a reply that is still on its way.
 });
 
 // Orders
@@ -180,7 +227,7 @@ function orderCard(order) {
   const title = element("h2", "", `طلب رقم ${order.order_id}`);
   const when = order.delivered_on
     ? `اتسلّم يوم ${day(order.delivered_on)}`
-    : `ميعاد التوصيل ${day(order.expected_delivery)}`;
+    : `${order.status === "delayed" ? "كان متوقع يوصل" : "التوصيل المتوقع"} ${day(order.expected_delivery)}`;
   head.append(title);
   if (order.status !== "cancelled") head.append(element("span", "", when));
   card.append(head, progress(order));
@@ -232,19 +279,30 @@ function pointAt(orderId) {
 async function loadOrders() {
   const response = await api("/orders");
   if (!response.ok) {
+    shownOrders = "";
     $("orders").replaceChildren(element("p", "", "الطلبات ما اتحمّلتش. اعمل refresh للصفحة."));
-    return [];
+    return;
   }
-  const { today, orders } = await response.json();
+  const answer = await response.text();
+  const { today, orders } = JSON.parse(answer);
+  clearTimeout(ordersTimer);
+  const isPending = (order) => order.items.some((i) => i.refund_status === "pending_approval");
+  if (orders.some(isPending)) {
+    // Also when the customer has moved on to a new conversation.
+    ordersTimer = setTimeout(() => loadOrders().catch(() => {}), STAFF_CHECK_MS);
+  }
+  if (answer === shownOrders) return; // Drawing again would drop the keyboard focus.
+  shownOrders = answer;
   $("demo-note").textContent = `متجر تجريبي، والنهارده فيه ${day(today)}`;
-  const first = DEMO_CUSTOMERS.find((c) => c.phone === session.get("phone"))?.order;
+  const first = demoCustomer()?.order;
   orders.sort((a, b) => (b.order_id === first) - (a.order_id === first));
   const cards = orders.map(orderCard);
   $("orders").replaceChildren(...cards.map(({ card }) => card));
   const changed = cards.findIndex((card) => card.changed);
   if (changed >= 0) pointAt(orders[changed].order_id);
-  return orders;
 }
+
+const demoCustomer = () => DEMO_CUSTOMERS.find((c) => c.phone === session.get("phone"));
 
 // Chat
 
@@ -255,7 +313,14 @@ const MARKS = new RegExp(`(\\*\\*[^*]+\\*\\*|\\[\\s*${SOURCE}(?:,\\s*${SOURCE})*
 function fillLine(node, text) {
   for (const part of text.split(MARKS)) {
     if (part.startsWith("**")) node.append(element("strong", "", part.slice(2, -2)));
-    else if (MARKS.test(part)) node.append(element("cite", "", part.slice(1, -1).trim()));
+    else if (MARKS.test(part)) {
+      for (const id of part.slice(1, -1).split(",").map((source) => source.trim())) {
+        const title = id.startsWith("FAQ-") ? "الأسئلة الشائعة" : POLICY_TITLES[id];
+        const cite = element("cite", "", title || id);
+        cite.title = id;
+        node.append(cite);
+      }
+    }
     else node.append(part);
   }
 }
@@ -310,7 +375,16 @@ function scrollDown() {
 }
 
 function clearTransient() {
-  for (const node of $("messages").querySelectorAll(".transient, .confirm.waiting")) node.remove();
+  for (const node of $("messages").querySelectorAll(".transient")) node.remove();
+  const card = $("messages").querySelector(".confirm.waiting");
+  if (card) closeCard(card);
+}
+
+/** The card stays in the chat, as a receipt of what the customer was asked. */
+function closeCard(card) {
+  card.classList.remove("waiting");
+  card.querySelector(".buttons").remove();
+  card.querySelector("small").remove();
 }
 
 /** A note that goes away with the next message. */
@@ -318,25 +392,14 @@ function showNote(text, className = "activity") {
   const note = element("p", `${className} transient`, text);
   $("messages").append(note);
   scrollDown();
+  if (className === "problem") announce(text);
   return note;
 }
 
-function suggestionsFor([order, ...others]) {
-  const moving = [order, ...others].find((o) => ["shipped", "delayed"].includes(o.status));
-  const found = [];
-  if (order.status === "delivered") {
-    found.push(`المنتج في طلب رقم ${order.order_id} وصل مكسور وعايز فلوسي`);
-    found.push(`عايز أرجّع المنتج اللي في طلب رقم ${order.order_id}`);
-  }
-  if (moving) found.push(`طلبي رقم ${moving.order_id} فين؟`);
-  return found;
-}
-
-function showSuggestions(orders) {
-  if (!orders.length) return;
+function showSuggestions() {
   const box = element("div", "suggestions transient");
   box.append(element("p", "", "أقدر أساعدك في طلباتك والاسترجاع والاسترداد. ابدأ بسؤال:"));
-  for (const text of suggestionsFor(orders)) {
+  for (const text of demoCustomer()?.questions ?? []) {
     const button = element("button", "quiet", text);
     button.addEventListener("click", () => sendMessage(text));
     box.append(button);
@@ -357,10 +420,9 @@ function showConfirmation(action) {
   const hint = element("small", "", "مفيش حاجة هتتعمل قبل ما تأكد. وينفع تكتب «نعم» أو «لا».");
   box.append(buttons, hint);
   const answer = (approved) => {
-    // The card stays in the chat as a receipt of what was agreed to.
-    box.classList.remove("waiting");
-    buttons.remove();
-    hint.replaceWith(element("p", "answer", approved ? "إنت أكّدت العملية دي" : "إنت اتراجعت"));
+    closeCard(box);
+    box.append(element("p", "answer", approved ? "إنت أكّدت العملية دي" : "إنت اتراجعت"));
+    heading.focus({ preventScroll: true });
     send({ confirmation: { action_id: action.action_id, approved } });
   };
   yes.addEventListener("click", () => answer(true));
@@ -401,6 +463,7 @@ function sendMessage(text) {
 }
 
 async function send(input) {
+  const isAnswer = Boolean(input.confirmation || $("messages").querySelector(".confirm.waiting"));
   clearTransient();
   clearTimeout(staffTimer);
   setBusy(true);
@@ -428,25 +491,25 @@ async function send(input) {
     if (last.done.reply) {
       bubble ??= addMessage("assistant", "");
       fillReply(bubble, last.done.reply);
-      announce(last.done.reply);
     }
     activity.remove();
     await refresh();
+    if (bubble) announce(bubble.innerText);
     if (last.confirmation) showConfirmation(last.confirmation);
     if (last.done.status === "awaiting_approval") waitForStaff();
   } catch (error) {
     if (error instanceof LoggedOut) return;
     console.error(error);
     activity.remove();
-    await explainFailure(input);
+    await explainFailure(input, isAnswer);
   } finally {
     setBusy(false);
     scrollDown();
   }
 }
 
-async function explainFailure(input) {
-  if (input.message) {
+async function explainFailure(input, isAnswer) {
+  if (!isAnswer) {
     $("text").value = input.message;
     showNote("الرد ما وصلش. رسالتك لسه عندك، ابعتها تاني.", "problem");
     return;
@@ -492,8 +555,7 @@ function waitForStaff() {
     else if (view.status === "completed") {
       // Only the new reply, so the receipt of what was confirmed stays.
       clearTransient();
-      addMessage("assistant", view.messages.at(-1).text);
-      announce(view.messages.at(-1).text);
+      announce(addMessage("assistant", view.messages.at(-1).text).innerText);
     } else await showConversation(view);
   };
   clearTimeout(staffTimer);
@@ -543,6 +605,7 @@ function openChat(open) {
   $("chat").hidden = !open;
   $("open-chat").setAttribute("aria-expanded", open);
   document.body.classList.toggle("chatting", open);
+  session.set("open", open ? "1" : "");
   if (open) $("text").focus();
   scrollDown();
 }
@@ -562,8 +625,8 @@ $("new-chat").addEventListener("click", async () => {
   clearTimeout(staffTimer);
   session.startConversation();
   $("messages").replaceChildren();
-  const [orders] = await refresh();
-  showSuggestions(orders);
+  showSuggestions();
+  await refresh();
 });
 $("send").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -580,13 +643,15 @@ $("text").addEventListener("keydown", (event) => {
 });
 
 async function start() {
+  const wasOpen = session.get("open");
   showPage();
   if (!session.get("token")) return;
   if (!session.get("conversation")) session.startConversation();
   showBehind(WIDE.matches);
-  const [orders] = await refresh();
+  if (wasOpen) openChat(true);
+  await refresh();
   await showConversation();
-  if (!$("messages").children.length) showSuggestions(orders);
+  if (!$("messages").children.length) showSuggestions();
 }
 
 for (const { phone, label } of DEMO_CUSTOMERS) {
@@ -595,8 +660,12 @@ for (const { phone, label } of DEMO_CUSTOMERS) {
   $("phone").append(option);
 }
 window.addEventListener("unhandledrejection", (event) => {
-  if (event.reason instanceof LoggedOut) event.preventDefault(); // The login page is up.
-  else $(session.get("token") ? "orders" : "login-note").textContent =
+  if (event.reason instanceof LoggedOut) {
+    event.preventDefault(); // The login page is up.
+    return;
+  }
+  shownOrders = "";
+  $(session.get("token") ? "orders" : "login-note").textContent =
     "مفيش اتصال بالسيرفر. اعمل refresh للصفحة بعد شوية.";
 });
 $("staff-page").href = `http://${location.hostname}:${STAFF_PAGE_PORT}`;
