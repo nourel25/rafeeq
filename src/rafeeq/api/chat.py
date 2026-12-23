@@ -22,6 +22,7 @@ from rafeeq.agent.confirmation import read_confirmation
 from rafeeq.agent.context import Context, thread_id
 from rafeeq.agent.guardrails import mask_card_numbers
 from rafeeq.api.services import Services, get_services
+from rafeeq.api.tracing import traced
 from rafeeq.db.models import Refund, RefundStatus
 
 logger = logging.getLogger(__name__)
@@ -174,7 +175,8 @@ def chat_events(
 
         if graph_input is not None:
             history = before.values.get("messages", [])
-            events = agent_events(services, config, context, graph_input, history)
+            run_config = traced(config, customer_id, conversation_id)
+            events = agent_events(services, run_config, context, graph_input, history)
             for event in events:
                 streamed = streamed or event.event == "token"
                 yield event

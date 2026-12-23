@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from rafeeq.api.chat import ServicesDep, graph_config, pause_of
 from rafeeq.api.services import Services
+from rafeeq.api.tracing import traced
 from rafeeq.config import staff_api_key
 from rafeeq.db.models import Refund, RefundStatus
 from rafeeq.tools.actions import decide_refund, describe_refund
@@ -118,6 +119,8 @@ def resume_conversation(
     with services.sessions() as db:
         context = services.context(db, customer_id, conversation_id)
         services.graph.invoke(
-            Command(resume={"decided": True}), config, context=context
+            Command(resume={"decided": True}),
+            traced(config, customer_id, conversation_id),
+            context=context,
         )
     return True

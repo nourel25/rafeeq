@@ -20,6 +20,7 @@ import time
 from collections import Counter, deque
 from datetime import UTC, datetime
 from pathlib import Path
+from statistics import mean, median, quantiles
 from uuid import uuid4
 
 import yaml
@@ -342,6 +343,19 @@ def summary_table(results: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def latency_and_tokens(results: list[dict]) -> str:
+    """Only the time inside /chat, without the waiting for the rate limit."""
+    turns = sorted(s for r in results for s in r.get("turn_seconds", []))
+    tokens = [r["tokens"] for r in results if r.get("tokens")]
+    if len(turns) < 2 or not tokens:
+        return "latency: not enough turns"
+    p50, p95 = median(turns), quantiles(turns, n=20, method="inclusive")[-1]
+    return (
+        f"{len(turns)} turns: p50 {p50:.1f} s, p95 {p95:.1f} s; "
+        f"{mean(tokens):,.0f} agent tokens per conversation"
+    )
+
+
 def save(path: Path, results: list[dict]) -> None:
     report = {
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -369,7 +383,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.report:
         runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.report]
-        print(summary_table([r for run in runs for r in run["results"]]))
+        results = [r for run in runs for r in run["results"]]
+        print(summary_table(results), latency_and_tokens(results), sep="\n")
         return 0
 
     url = os.environ["EVAL_DATABASE_URL"]
@@ -410,7 +425,7 @@ def main() -> int:
     order = {case["id"]: n for n, case in enumerate(cases)}
     results.sort(key=lambda r: order.get(r["id"], len(order)))
     save(args.out, results)
-    print(summary_table(results))
+    print(summary_table(results), latency_and_tokens(results), sep="\n")
     removed = sum(len(r["removed_citations"]) for r in results)
     print(f"made-up citations removed in code: {removed}")
     print(f"waited {pace.waited / 60:.1f} min for the rate limit")
