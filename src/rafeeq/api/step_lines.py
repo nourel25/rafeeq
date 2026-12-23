@@ -15,6 +15,7 @@ ORDER_STATUS = {
 BLOCKED = {
     "order_not_found": "الطلب مش موجود عند العميل ده",
     "item_not_in_order": "المنتج مش في الطلب ده",
+    "item_id_required": "الطلب فيه أكتر من منتج، ولازم يحدّد أنهي واحد",
     "not_delivered": "الطلب لسه ما اتسلّمش",
     "category_not_returnable": "النوع ده ما بيترجعش",
     "return_window_passed": "فات ميعاد الاسترجاع",

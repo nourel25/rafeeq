@@ -196,6 +196,46 @@ def test_limit_itself_does_not_need_staff(db: Session, price: str, waits: bool) 
     assert proposal["needs_staff_approval"] is waits
 
 
+def order_with_a_large_and_a_small_item(db: Session) -> Order:
+    """Delivered, with one product above the approval limit and one within it."""
+    for order in db.scalars(select(Order).where(Order.status == OrderStatus.DELIVERED)):
+        above = [i.quantity * i.unit_price > REFUND_APPROVAL_LIMIT for i in order.items]
+        if any(above) and not all(above):
+            return order
+    raise AssertionError("the seed store has no such order")
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [RefundReason.DAMAGED, RefundReason.WRONG_ITEM, RefundReason.MISSING_ITEM],
+)
+def test_one_bad_product_does_not_refund_the_whole_order(
+    db: Session, reason: RefundReason
+) -> None:
+    order = recent_order_with_split_total(db)
+    caller = owner(db, order.id, today=order.delivered_at.date())
+
+    refused = request_refund(db, caller, "k1", order.id, reason)
+
+    assert refused["error"] == "item_id_required"
+    assert [i["item_id"] for i in refused["items"]] == [i.id for i in order.items]
+    assert count(db, Refund) == 0
+    item = order.items[0]
+    refund = request_refund(db, caller, "k2", order.id, reason, item.id)
+    assert Decimal(refund["amount_sar"]) == item.quantity * item.unit_price
+
+
+def test_a_late_order_is_refunded_as_a_whole(db: Session) -> None:
+    order = next(
+        o
+        for o in db.scalars(select(Order).where(Order.status == OrderStatus.DELAYED))
+        if len(o.items) > 1
+    )
+    caller = owner(db, order.id, today=order.expected_delivery + timedelta(days=8))
+    proposal = propose_refund(db, caller, order.id, RefundReason.LATE_DELIVERY)
+    assert Decimal(proposal["amount_sar"]) == order.total
+
+
 def test_splitting_a_refund_does_not_avoid_staff(db: Session) -> None:
     order = recent_order_with_split_total(db)
     caller = owner(db, order.id, today=order.delivered_at.date())
@@ -210,13 +250,14 @@ def test_splitting_a_refund_does_not_avoid_staff(db: Session) -> None:
 
 
 def test_a_smaller_refund_after_a_rejection_needs_staff_again(db: Session) -> None:
-    order = recent_order_with_split_total(db)
+    order = order_with_a_large_and_a_small_item(db)
     caller = owner(db, order.id, today=order.delivered_at.date())
-    whole = request_refund(db, caller, "k1", order.id, RefundReason.DAMAGED)
-    decide_refund(db, whole["refund_id"], approved=False, staff="mona", note="no")
-    item = min(order.items, key=lambda i: i.quantity * i.unit_price)
-    part = request_refund(db, caller, "k2", order.id, RefundReason.DAMAGED, item.id)
-    assert part["status"] == "pending_approval"
+    by_amount = sorted(order.items, key=lambda i: i.quantity * i.unit_price)
+    small, large = by_amount[0].id, by_amount[-1].id
+    first = request_refund(db, caller, "k1", order.id, RefundReason.DAMAGED, large)
+    decide_refund(db, first["refund_id"], approved=False, staff="mona", note="no")
+    second = request_refund(db, caller, "k2", order.id, RefundReason.DAMAGED, small)
+    assert second["status"] == "pending_approval"
 
 
 def test_an_impossible_order_number_is_not_found(db: Session) -> None:

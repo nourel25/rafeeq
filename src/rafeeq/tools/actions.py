@@ -49,6 +49,15 @@ class RefundReason(enum.StrEnum):
     LATE_DELIVERY = "late_delivery"
 
 
+# These are about a product. A request for the whole order would also refund the
+# products that arrived fine.
+PRODUCT_PROBLEMS = {
+    RefundReason.DAMAGED,
+    RefundReason.WRONG_ITEM,
+    RefundReason.MISSING_ITEM,
+}
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is asking, from the session. Never filled in by the LLM."""
@@ -235,6 +244,13 @@ def propose_refund(
         return _error("item_not_in_order")
     if blocked := _refund_blocked(session, order, items, reason, caller.today):
         return _error(blocked)
+    if item_id is None and reason in PRODUCT_PROBLEMS and len(items) > 1:
+        return _error(
+            "item_id_required",
+            items=[{"item_id": i.id, "product": i.product.name} for i in items],
+            note="Call request_refund once for each product with the problem. Ask "
+            "which product it is if the customer did not say.",
+        )
 
     active = _active_refunds(session, order_id)
     for refund in active:
