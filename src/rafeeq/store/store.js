@@ -276,21 +276,27 @@ function pointAt(orderId) {
   setTimeout(() => card.classList.remove("focus"), FOCUS_MS);
 }
 
+/** One failed request must not end the wait for a staff decision. */
+function checkOrdersLater() {
+  clearTimeout(ordersTimer);
+  if (!session.get("token")) return;
+  ordersTimer = setTimeout(() => loadOrders().catch(checkOrdersLater), STAFF_CHECK_MS);
+}
+
 async function loadOrders() {
+  clearTimeout(ordersTimer);
   const response = await api("/orders");
   if (!response.ok) {
+    checkOrdersLater();
     shownOrders = "";
     $("orders").replaceChildren(element("p", "", "الطلبات ما اتحمّلتش. اعمل refresh للصفحة."));
     return;
   }
   const answer = await response.text();
   const { today, orders } = JSON.parse(answer);
-  clearTimeout(ordersTimer);
   const isPending = (order) => order.items.some((i) => i.refund_status === "pending_approval");
-  if (orders.some(isPending)) {
-    // Also when the customer has moved on to a new conversation.
-    ordersTimer = setTimeout(() => loadOrders().catch(() => {}), STAFF_CHECK_MS);
-  }
+  // Also when the customer has moved on to a new conversation.
+  if (orders.some(isPending)) checkOrdersLater();
   if (answer === shownOrders) return; // Drawing again would drop the keyboard focus.
   shownOrders = answer;
   $("demo-note").textContent = `متجر تجريبي، والنهارده فيه ${day(today)}`;
@@ -396,10 +402,18 @@ function showNote(text, className = "activity") {
   return note;
 }
 
+function hasOpenRequest(orderId) {
+  const { orders } = JSON.parse(shownOrders || '{"orders": []}');
+  const items = orders.find((order) => order.order_id === orderId)?.items ?? [];
+  return items.some((item) => stampsOf(item).some(([kind]) => kind !== "rejected"));
+}
+
 function showSuggestions() {
   const box = element("div", "suggestions transient");
   box.append(element("p", "", "أقدر أساعدك في طلباتك والاسترجاع والاسترداد. ابدأ بسؤال:"));
-  for (const text of demoCustomer()?.questions ?? []) {
+  const { order, questions = [] } = demoCustomer() ?? {};
+  // The first question asks for a return or a refund, which works only once.
+  for (const text of hasOpenRequest(order) ? questions.slice(1) : questions) {
     const button = element("button", "quiet", text);
     button.addEventListener("click", () => sendMessage(text));
     box.append(button);
