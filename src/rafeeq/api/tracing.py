@@ -13,8 +13,8 @@ from langchain_core.runnables import RunnableConfig
 
 @cache
 def _handler():
-    """One handler for the whole process. It remembers paused conversations, so the
-    turn after a yes or a staff decision goes on in the same trace."""
+    """One handler for the whole process. The turns of a conversation are separate
+    traces with the same session id."""
     if not (
         os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY")
     ):

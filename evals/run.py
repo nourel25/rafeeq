@@ -49,7 +49,7 @@ STAFF_KEY = "eval-staff-key"
 TOKENS_PER_MINUTE = 8000
 TOKENS_FREE_BEFORE_A_TURN = 5000
 # With --requests-per-day, a conversation starts only when this many requests are free.
-REQUESTS_FREE_BEFORE_A_CONVERSATION = 6
+REQUESTS_FREE_BEFORE_A_CONVERSATION = 5
 
 
 class ProviderError(Exception):
@@ -57,14 +57,34 @@ class ProviderError(Exception):
 
 
 class Pace:
-    def __init__(self, requests_per_day: int | None = None) -> None:
+    """Waits for Groq's limits: tokens a minute, and requests a day.
+
+    The daily limit gives requests back one by one, not all at midnight.
+    """
+
+    def __init__(
+        self, requests_per_day: int | None = None, requests_free: int = 0
+    ) -> None:
         self.used: deque[tuple[float, int]] = deque()
         self.waited = 0.0
-        self.seconds_per_request = 86400 / requests_per_day if requests_per_day else 0.0
+        self.requests_per_day = requests_per_day
+        self.requests_free = float(requests_free)
+        self.counted_at = time.monotonic()
 
-    def wait_for_requests(self, count: int) -> None:
-        """Wait until the daily limit gave back this many requests."""
-        pause = count * self.seconds_per_request
+    def spend_requests(self, count: int) -> None:
+        now = time.monotonic()
+        if self.requests_per_day:
+            back = (now - self.counted_at) / 86400 * self.requests_per_day
+            self.requests_free = min(self.requests_free + back, self.requests_per_day)
+        self.counted_at = now
+        self.requests_free -= count
+
+    def wait_for_requests(self) -> None:
+        if not self.requests_per_day:
+            return
+        self.spend_requests(0)
+        missing = REQUESTS_FREE_BEFORE_A_CONVERSATION - self.requests_free
+        pause = max(missing, 0) / self.requests_per_day * 86400
         self.waited += pause
         time.sleep(pause)
 
@@ -289,7 +309,8 @@ def run_case(case: dict, services: Services, pace: Pace, source_ids: set[str]) -
         except ProviderError as error:
             print(f"  attempt {attempt}: {error}", flush=True)
             time.sleep(60)
-            pace.wait_for_requests(REQUESTS_FREE_BEFORE_A_CONVERSATION)
+            pace.requests_free = 0  # Unknown after an error, so assume none.
+            pace.wait_for_requests()
             continue
         return {**score(case, chat, source_ids), "attempts": attempt}
     # Counted as a failure, not left out.
@@ -380,6 +401,9 @@ def main() -> int:
     parser.add_argument(
         "--requests-per-day", type=int, help="spread the run over this daily limit"
     )
+    parser.add_argument(
+        "--requests-free", type=int, default=0, help="how many are left right now"
+    )
     args = parser.parse_args()
     if args.report:
         runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.report]
@@ -405,14 +429,14 @@ def main() -> int:
     done = {r["id"] for r in results}
 
     source_ids = {chunk.source_id for chunk in load_kb(Path("data/kb"))}
-    services, pace = get_services(), Pace(args.requests_per_day)
+    services, pace = get_services(), Pace(args.requests_per_day, args.requests_free)
     # Fails now, and not as a wrong answer later, if the models or Qdrant are down.
     services.retrieve("warm up", top_k=1)
     started = time.monotonic()
-    pace.wait_for_requests(REQUESTS_FREE_BEFORE_A_CONVERSATION)
     for case in cases:
         if case["id"] in done:
             continue
+        pace.wait_for_requests()
         result = run_case(case, services, pace, source_ids)
         results.append(result)
         save(args.out, results)
@@ -420,7 +444,7 @@ def main() -> int:
         details = result["failures"] + (result["tool_problems"] or [])
         minutes = (time.monotonic() - started) / 60
         print(f"{mark} {case['id']} ({minutes:.1f} min) {details or ''}", flush=True)
-        pace.wait_for_requests(sum(result.get("models", {}).values()))
+        pace.spend_requests(sum(result.get("models", {}).values()))
 
     order = {case["id"]: n for n, case in enumerate(cases)}
     results.sort(key=lambda r: order.get(r["id"], len(order)))
