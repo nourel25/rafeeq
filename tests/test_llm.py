@@ -43,9 +43,16 @@ def test_both_agent_models_get_the_tools() -> None:
         assert names == ["get_order_status"]
 
 
-def test_router_uses_gemini_lite_then_groq() -> None:
+def test_router_uses_groq_then_gemini_lite() -> None:
     router = router_model(Decision)
-    assert router.runnable.first.bound.model.removeprefix("models/") == ROUTER_MODEL
-    assert [f.first.bound.model_name for f in router.fallbacks] == [
+    assert router.runnable.first.bound.model_name == ROUTER_MODEL
+    assert [f.first.bound.model.removeprefix("models/") for f in router.fallbacks] == [
         ROUTER_FALLBACK_MODEL
     ]
+
+
+def test_gemini_never_gets_a_deadline_it_rejects() -> None:
+    [agent] = chat_model().fallbacks
+    [router] = router_model(Decision).fallbacks
+    for gemini in (agent, router.first.bound):
+        assert gemini.timeout >= 10

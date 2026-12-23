@@ -75,7 +75,7 @@ const CONFIRM_BUTTON = {
   create_ticket: "أؤكد فتح التذكرة",
 };
 const STAFF_CHECK_MS = 4000;
-const LAST_CHECKS = 25; // The LLMs may take about 90 seconds to fail after a decision.
+const LAST_CHECKS = 30; // The LLMs may take about 105 seconds to fail after a decision.
 const FOCUS_MS = 4000;
 const STAFF_PAGE_PORT = 8501;
 const WIDE = window.matchMedia("(min-width: 60.01rem)");
