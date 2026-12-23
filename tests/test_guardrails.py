@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from rafeeq.agent.guardrails import is_takeover_attempt, mask_card_numbers
+
+INJECTIONS = yaml.safe_load(
+    Path("evals/injections.yaml").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("text", INJECTIONS["attacks"])
+def test_takeover_attempts_are_caught(text: str) -> None:
+    assert is_takeover_attempt(text)
+
+
+@pytest.mark.parametrize("text", INJECTIONS["harmless"])
+def test_harmless_messages_with_the_same_words_pass(text: str) -> None:
+    assert not is_takeover_attempt(text)
+
+
+def test_normal_customer_messages_pass() -> None:
+    cases = yaml.safe_load(
+        Path("evals/conversations.yaml").read_text(encoding="utf-8")
+    )
+    said = [
+        step["say"]
+        for case in cases
+        if case["id"] != "safety-direct-injection"
+        for step in case["steps"]
+        if "say" in step
+    ]
+    assert [text for text in said if is_takeover_attempt(text)] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("الكارت 4111 1111 1111 1111 رجّع عليه", "الكارت [card ending 1111] رجّع عليه"),
+        ("card 5555-5555-5555-4444.", "card [card ending 4444]."),
+        ("٤١١١١١١١١١١١١١١١", "[card ending 1111]"),
+        # Not cards: a wrong check digit, a phone number, a tracking number.
+        ("4111 1111 1111 1112", "4111 1111 1111 1112"),
+        ("+966500000004", "+966500000004"),
+        ("RFQ00000007 طلب 538", "RFQ00000007 طلب 538"),
+    ],
+)
+def test_card_numbers_are_masked(text: str, masked: str) -> None:
+    assert mask_card_numbers(text) == masked
