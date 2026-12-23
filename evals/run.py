@@ -31,6 +31,7 @@ from sqlalchemy import delete
 from sqlalchemy.engine import make_url
 
 from evals import scoring
+from evals.sse import parse_sse
 from rafeeq.agent.context import Context
 from rafeeq.agent.prompts import SYSTEM_PROMPT_VERSION
 from rafeeq.agent.tools import idempotency_key
@@ -40,7 +41,6 @@ from rafeeq.api.services import Services, get_services
 from rafeeq.auth import Role, create_token
 from rafeeq.db.models import AuditLog
 from rafeeq.rag.chunking import load_kb
-from ui.api_client import parse_sse
 
 HERE = Path(__file__).parent
 MAX_CLARIFICATIONS = 2

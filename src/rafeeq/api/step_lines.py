@@ -1,6 +1,8 @@
 """One Arabic line for each step of the agent, for the panel beside the chat."""
 
-from ui.labels import ACTIONS
+from dataclasses import dataclass, field
+
+from rafeeq.api.labels import ACTIONS
 
 ORDER_STATUS = {
     "preparing": "بيتجهّز",
@@ -26,6 +28,25 @@ BLOCKED = {
 }
 
 
+@dataclass
+class Step:
+    tool: str
+    args: dict
+    # For a call that waits for the customer or for staff, what they have to decide.
+    result: dict | None = None
+    waits_for: str | None = None  # "customer" or "staff"
+    decided_by: str | None = None  # The staff member, for a refund they decided.
+
+
+@dataclass
+class Turn:
+    message: str
+    steps: list[Step] = field(default_factory=list)
+    model: str | None = None  # Empty when the reply did not come from the agent's LLM.
+    cited: list[str] = field(default_factory=list)
+    removed_citations: int = 0
+
+
 def _eligibility(result: dict) -> str:
     if "items" not in result:
         return BLOCKED[result["reason"]]
@@ -37,29 +58,27 @@ def _eligibility(result: dict) -> str:
     return "، ".join(lines)
 
 
-def _action(
-    tool: str, result: dict, waits_for: str | None, decided_by: str | None
-) -> str:
-    name = ACTIONS[tool]
+def _action(step: Step) -> str:
+    name, result, staff = ACTIONS[step.tool], step.result, step.decided_by
     amount = f" بمبلغ {result['amount_sar']} ريال" if "amount_sar" in result else ""
-    if waits_for == "customer":
+    if step.waits_for == "customer":
         text = f"✋ {name}{amount}: مستني تأكيد العميل، ولسه مفيش حاجة اتكتبت"
         if result.get("needs_staff_approval"):
-            text += ". المبلغ فوق الحد، فهيروح لموظف بعد التأكيد"
+            text += ". وبعد التأكيد محتاج موافقة موظف"
         return text
-    if waits_for == "staff":
-        return f"👤 {name}{amount}: العميل أكّد، ومستني قرار موظف لأنه فوق الحد"
+    if step.waits_for == "staff":
+        return f"👤 {name}{amount}: العميل أكّد، ومستني قرار موظف"
     if result.get("created") is False:
         return f"↩️ {name}: العميل ما أكّدش، فمفيش حاجة اتعملت"
     if result.get("status") == "rejected":
-        return f"❌ {name}{amount}: الموظف {decided_by} رفض"
-    if decided_by:
-        return f"✅ {name}{amount}: العميل أكّد، والموظف {decided_by} وافق"
+        return f"❌ {name}{amount}: الموظف {staff} رفض"
+    if staff:
+        return f"✅ {name}{amount}: العميل أكّد، والموظف {staff} وافق"
     return f"✅ {name}{amount}: اتسجّل بعد تأكيد العميل"
 
 
-def step_line(step: dict) -> str:
-    tool, args, result = step["tool"], step["args"], step["result"]
+def step_line(step: Step) -> str:
+    tool, args, result = step.tool, step.args, step.result
     if result is None or result.get("status") == "not_run":
         return f"⏸️ {tool}: ما اتنفّذش"
     if "error" in result:
@@ -81,17 +100,17 @@ def step_line(step: dict) -> str:
         case "escalate_to_human":
             return "👤 حوّل المحادثة لموظف"
         case _:
-            return _action(tool, result, step["waits_for"], step["decided_by"])
+            return _action(step)
 
 
-def turn_lines(turn: dict) -> list[str]:
-    lines = [step_line(step) for step in turn["steps"]]
+def turn_lines(turn: Turn) -> list[str]:
+    lines = [step_line(step) for step in turn.steps]
     if not lines:
         lines.append("💬 رد من غير ما يستخدم أي أداة")
-    if turn["cited"]:
-        lines.append(f"📎 المصادر في الرد: {'، '.join(dict.fromkeys(turn['cited']))}")
-    if removed := turn["removed_citations"]:
-        lines.append(f"🧹 الكود شال مصادر من تأليف الموديل: {len(removed)}")
-    if turn["model"]:
-        lines.append(f"🤖 {turn['model']}")
+    if turn.cited:
+        lines.append(f"📎 المصادر في الرد: {'، '.join(dict.fromkeys(turn.cited))}")
+    if turn.removed_citations:
+        lines.append(f"🧹 الكود شال مصادر من تأليف الموديل: {turn.removed_citations}")
+    if turn.model:
+        lines.append(f"🤖 {turn.model}")
     return lines

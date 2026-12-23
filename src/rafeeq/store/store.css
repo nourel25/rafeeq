@@ -1,0 +1,126 @@
+/* Orders look like the waybills stuck on parcels. The one loud thing on the page is
+   the stamp that lands on a product when its refund changes. */
+:root {
+  --bench: #dce6ec;
+  --label: #fff;
+  --ink: #12263a;
+  --faded: #4d6072;
+  --line: #b9c8d3;
+  --edge: #75827f;
+  --petrol: #0b5c63;
+  --petrol-pale: #e2f0f0;
+  --tape: #f2b705;
+  --approved: #17693f;
+  --rejected: #a81e25;
+  font: 16px/1.65 "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
+  color: var(--ink);
+  background: var(--bench);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 2rem; line-height: 1.3; margin-block-end: 1.25rem; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 6px; padding: 0.45rem 1rem; min-height: 44px; }
+button:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid var(--petrol); outline-offset: 2px; }
+.main { background: var(--petrol); color: #fff; border: 1px solid var(--petrol); font-weight: 600; }
+.quiet { background: transparent; border: 1px solid var(--edge); }
+.quiet[aria-pressed="true"] { background: var(--petrol-pale); border-color: var(--petrol); }
+.hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.top { position: sticky; inset-block-start: 0; z-index: 1; min-height: 4.25rem; display: flex; align-items: center; gap: 1rem; padding: 0.75rem clamp(1rem, 4vw, 3rem); background: var(--ink); color: #fff; }
+.brand { font-size: 1.25rem; }
+.demo-note { color: #c3d3df; font-size: 0.875rem; margin-inline-end: auto; }
+.top .quiet { border-color: #8ba0b2; }
+.top :focus-visible { outline-color: var(--tape); }
+
+main { padding: 2rem clamp(1rem, 4vw, 3rem) 6rem; max-width: 46rem; }
+@media (min-width: 60.01rem) {
+  /* The chat is fixed on the left, so the orders keep out of its way. */
+  .chatting main { max-width: min(46rem, calc(100vw - 27rem)); }
+  .chatting.showing-behind main { max-width: min(46rem, calc(100vw - 47rem)); padding-inline-end: 1rem; }
+}
+
+.login { max-width: 26rem; }
+.login form { display: grid; gap: 0.5rem; margin-block-start: 1rem; }
+.login select, .login input { padding: 0.55rem 0.75rem; border: 1px solid var(--faded); border-radius: 6px; background: var(--label); width: 100%; }
+.login input { font-size: 1.5rem; letter-spacing: 0.35em; text-align: center; }
+
+/* Waybill */
+.waybill { background: var(--label); border-radius: 3px; margin-block-end: 1.25rem; border-block-start: 6px solid var(--ink); scroll-margin: 5.25rem 1rem; }
+.waybill.focus { outline: 4px solid var(--tape); outline-offset: 3px; }
+.waybill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; padding: 0.9rem 1.25rem 0; }
+.waybill-head h2 { font-size: 1.375rem; }
+.waybill-head span { color: var(--faded); }
+.track { display: flex; list-style: none; margin: 0; padding: 1rem 1.25rem; border-block-end: 2px dashed var(--line); }
+.track li { flex: 1; color: var(--faded); border-block-start: 4px solid var(--line); padding-block-start: 0.35rem; }
+.track .done { border-color: var(--petrol); color: var(--ink); }
+.track .late { border-color: var(--rejected); color: var(--rejected); }
+.track [aria-current] { font-weight: 700; }
+.cancelled { padding: 1rem 1.25rem; color: var(--rejected); font-weight: 700; }
+.product { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.9rem 1.25rem; min-height: 4rem; }
+.product + .product { border-block-start: 1px solid var(--line); }
+.product-name { font-weight: 600; margin-inline-end: auto; }
+.price { white-space: nowrap; }
+.product-note { flex-basis: 100%; color: var(--faded); }
+.ask { margin: 0 1.25rem 0.9rem; }
+.stamps { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.75rem; padding-block: 0.25rem; }
+.stamp { border: 3px solid; border-radius: 4px; padding: 0.1rem 0.75rem; font-weight: 700; transform: rotate(-4deg); }
+.stamp.pending_approval { background: var(--tape); border-color: var(--tape); transform: none; }
+.stamp.approved { color: var(--approved); }
+.stamp.rejected { color: var(--rejected); }
+.stamp.return { color: var(--petrol); }
+@media (prefers-reduced-motion: no-preference) {
+  .stamp.fresh { animation: land 0.45s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  @keyframes land { from { transform: rotate(-14deg) scale(2.2); opacity: 0; } }
+}
+
+/* Chat */
+.open-chat { position: fixed; inset-block-end: 1.5rem; inset-inline-end: 1.5rem; background: var(--petrol); color: #fff; border: 0; font-weight: 700; font-size: 1.125rem; padding: 0.8rem 1.5rem; border-radius: 999px 999px 999px 6px; }
+.chatting .open-chat { display: none; }
+.chat { position: fixed; z-index: 1; inset-block: 5.25rem 1rem; inset-inline-end: 1rem; display: flex; max-width: calc(100vw - 2rem); border: 1px solid var(--ink); border-radius: 10px; overflow: hidden; background: var(--label); }
+.talk { display: flex; flex-direction: column; width: 25rem; max-width: 100%; }
+.chat-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; background: var(--petrol-pale); }
+.chat-head h2 { font-size: 1.125rem; margin-inline-end: auto; }
+.chat-head .quiet { padding: 0.25rem 0.6rem; font-size: 0.875rem; border-color: #8fb3b5; }
+.messages { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.message { max-width: 88%; padding: 0.55rem 0.85rem; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message .row { display: block; padding-block: 0.4rem; }
+.message .row + .row { border-block-start: 1px solid var(--line); }
+.message .row > span { display: block; }
+.message.user { align-self: flex-start; background: var(--petrol); color: #fff; border-start-start-radius: 2px; }
+.message.assistant { align-self: flex-end; background: #edf2f5; border-end-end-radius: 2px; }
+cite { display: inline-block; margin-inline: 0.15rem; font-style: normal; font-size: 0.8125rem; color: var(--petrol); border: 1px solid #8fb3b5; border-radius: 4px; padding: 0 0.35rem; unicode-bidi: isolate; }
+.activity { color: var(--faded); }
+.problem { color: var(--rejected); font-weight: 600; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.suggestions p { flex-basis: 100%; }
+.confirm { border: 2px solid var(--ink); border-radius: 6px; padding: 0.85rem 1rem; }
+.confirm h3 { font-size: 1.0625rem; outline-offset: 4px; }
+.confirm small { display: block; margin-block-start: 0.5rem; color: var(--faded); }
+.confirm .answer { margin-block-start: 0.6rem; font-weight: 700; }
+.buttons { display: flex; gap: 0.5rem; margin-block-start: 0.75rem; }
+.buttons button { flex: 1; }
+.send { display: flex; gap: 0.5rem; padding: 0.75rem; border-block-start: 1px solid var(--line); }
+.send textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 8rem; padding: 0.45rem 0.75rem; border: 1px solid var(--faded); border-radius: 6px; }
+
+.behind { width: 20rem; overflow-y: auto; padding: 0.75rem 1rem 1rem; background: var(--ink); color: #eaf1f5; }
+.behind h2 { font-size: 1.125rem; }
+.behind-note { color: #c3d3df; font-size: 0.875rem; }
+.behind a { color: var(--tape); }
+.behind :focus-visible { outline-color: var(--tape); }
+.turn { margin-block-start: 1rem; }
+.turn h3 { font-size: 0.9375rem; font-weight: 600; color: #a9c3d2; }
+.turn ul { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.turn li { overflow-wrap: anywhere; }
+
+@media (max-width: 60rem) {
+  .chat { inset: 0; max-width: none; border: 0; border-radius: 0; flex-direction: column-reverse; }
+  .talk { width: 100%; flex: 1; min-height: 0; }
+  .behind { width: 100%; max-height: 40%; }
+}
+@media (max-width: 40rem) {
+  .demo-note { font-size: 0.75rem; line-height: 1.3; }
+}

@@ -21,6 +21,7 @@ from rafeeq.agent.citations import CitationStream, retrieved_sources
 from rafeeq.agent.confirmation import read_confirmation
 from rafeeq.agent.context import Context, thread_id
 from rafeeq.agent.guardrails import mask_card_numbers
+from rafeeq.api.labels import confirmation_lines
 from rafeeq.api.login import CustomerId, ServicesDep
 from rafeeq.api.services import Services
 from rafeeq.api.tracing import traced
@@ -86,6 +87,10 @@ def graph_config(customer_id: int, conversation_id: str) -> RunnableConfig:
 
 def pause_of(state: StateSnapshot) -> dict | None:
     return state.interrupts[0].value if state.interrupts else None
+
+
+def confirmation_card(pause: dict) -> dict:
+    return {**pause, "lines": confirmation_lines(pause)}
 
 
 def status_of(state: StateSnapshot) -> Status:
@@ -191,7 +196,7 @@ def chat_events(
         # come from a stream.
         yield token(reply)
     if status == "awaiting_confirmation":
-        yield ServerSentEvent(event="confirmation", data=pause)
+        yield ServerSentEvent(event="confirmation", data=confirmation_card(pause))
     yield ServerSentEvent(
         event="done",
         data={"conversation_id": conversation_id, "reply": reply, "status": status},
@@ -231,6 +236,8 @@ def conversation(
         conversation_id=conversation_id,
         status=status,
         messages=turns,
-        confirmation=pause if status == "awaiting_confirmation" else None,
+        confirmation=confirmation_card(pause)
+        if status == "awaiting_confirmation"
+        else None,
         notice=notice,
     )

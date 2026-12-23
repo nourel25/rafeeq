@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>متجر رفيق</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="store.css">
+</head>
+<body>
+  <header class="top">
+    <strong class="brand">متجر رفيق</strong>
+    <span class="demo-note" id="demo-note">متجر تجريبي، والطلبات اللي فيه مش حقيقية</span>
+    <span id="hello" hidden></span>
+    <button id="log-out" class="quiet" hidden>خروج</button>
+  </header>
+
+  <main>
+    <section id="login" class="login" hidden>
+      <h1>ادخل على حسابك</h1>
+      <p>بعد الدخول هتلاقي طلباتك ومعاها رفيق. بيرد على أسئلتك، وبيفتح الاسترجاع والاسترداد بعد ما تأكد بنفسك.</p>
+      <p id="login-note" role="status"></p>
+      <form id="phone-form">
+        <label for="phone">اختار عميل تجريبي</label>
+        <select id="phone"></select>
+        <button class="main">ابعت الكود</button>
+      </form>
+      <form id="code-form" hidden>
+        <label for="code">الكود</label>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr">
+        <button class="main">دخول</button>
+      </form>
+    </section>
+
+    <section id="orders-section" hidden>
+      <h1>طلباتي</h1>
+      <div id="orders"></div>
+    </section>
+  </main>
+
+  <button id="open-chat" class="open-chat" aria-expanded="false" aria-controls="chat" hidden>
+    اسأل رفيق
+  </button>
+
+  <aside id="chat" class="chat" aria-label="محادثة مع رفيق" hidden>
+    <div class="behind" id="behind" hidden>
+      <h2>ورا الكواليس</h2>
+      <p class="behind-note">للعرض بس، العميل الحقيقي مش بيشوف ده.</p>
+      <a id="staff-page" target="_blank" rel="noopener">افتح صفحة الموظفين</a>
+      <div id="steps"></div>
+    </div>
+    <div class="talk">
+      <div class="chat-head">
+        <h2>رفيق</h2>
+        <button id="toggle-behind" class="quiet" aria-pressed="true" hidden>ورا الكواليس</button>
+        <button id="new-chat" class="quiet">محادثة جديدة</button>
+        <button id="close-chat" class="quiet" aria-label="اقفل المحادثة">✕</button>
+      </div>
+      <div id="messages" class="messages" role="region" aria-label="الرسائل" tabindex="0"></div>
+      <form id="send" class="send">
+        <label class="hidden-label" for="text">رسالتك</label>
+        <textarea id="text" rows="1" maxlength="2000" placeholder="اكتب رسالتك"></textarea>
+        <button class="main">ابعت</button>
+      </form>
+    </div>
+  </aside>
+
+  <p id="announce" class="hidden-label" role="status"></p>
+  <script src="store.js" type="module"></script>
+</body>
+</html>

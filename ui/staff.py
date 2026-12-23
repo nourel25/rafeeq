@@ -1,14 +1,31 @@
-"""Staff page: approve or reject the refunds above the limit."""
+"""Staff page: decide on the refunds above the limit, and read the open cases.
+
+Run the API first, then:
+uv run --group ui python -m streamlit run ui/staff.py --server.address 127.0.0.1
+"""
 
 import httpx
 import streamlit as st
 
-from ui.api_client import decide_refund, log_in, pending_refunds
-from ui.labels import REASONS, RTL_CSS
+from rafeeq.api.labels import REASONS
+from ui.api_client import decide_refund, get_list, log_in
+
+# The page runs from right to left. Inside it, each paragraph takes its direction from
+# its first letter, so an English reply still reads from left to right.
+RTL_CSS = """
+<style>
+[data-testid="stMain"], [data-testid="stSidebarUserContent"] { direction: rtl; }
+[data-testid="stHeading"] * { text-align: right; }
+[data-testid="stMarkdownContainer"] p, [data-testid="stCaptionContainer"] p, [data-testid="stChatInput"] textarea {
+    unicode-bidi: plaintext;
+    text-align: start;
+}
+</style>
+"""
 
 st.set_page_config(page_title="موافقات رفيق", page_icon="✅")
 st.markdown(RTL_CSS, unsafe_allow_html=True)
-st.title("طلبات استرداد مستنية موافقة")
+st.title("شغل الموظفين")
 
 login = st.session_state.get("staff_login")
 if login is None:
@@ -17,8 +34,7 @@ if login is None:
         password = st.text_input("كلمة السر", type="password")
         submitted = st.form_submit_button("دخول", type="primary")
     if submitted and username and password:
-        body = {"username": username, "password": password}
-        login = log_in("/login/staff", body)
+        login = log_in(username, password)
         if login is None:
             st.error("الاسم أو كلمة السر غلط، أو الحساب مقفول لمدة ربع ساعة.")
         else:
@@ -34,7 +50,8 @@ with st.sidebar:
         st.rerun()
 
 try:
-    refunds = pending_refunds(login["token"])
+    refunds = get_list(login["token"], "/approvals")
+    cases = get_list(login["token"], "/approvals/cases")
 except httpx.HTTPStatusError as error:
     if error.response.status_code != 401:
         raise
@@ -43,6 +60,7 @@ except httpx.HTTPStatusError as error:
 
 if result := st.session_state.pop("last_result", None):
     st.success(result)
+st.header("استردادات مستنية موافقة")
 if not refunds:
     st.write("مفيش طلبات مستنية.")
 
@@ -74,3 +92,16 @@ for refund in refunds:
                 text = f"اتسجّل القرار على الاسترداد رقم {refund_id}."
             st.session_state.last_result = text
             st.rerun()
+
+st.header("محادثات وتذاكر محتاجة متابعة")
+if not cases:
+    st.write("مفيش حاجة مفتوحة.")
+for case in cases:
+    kind = "تذكرة" if case["kind"] == "ticket" else "تحويل لموظف"
+    order = f"، الطلب رقم {case['order_id']}" if case["order_id"] else ""
+    with st.container(border=True):
+        st.markdown(
+            f"**{kind} رقم {case['case_id']}**{order}  \n"
+            f"العميل: {case['customer_name']} (رقم {case['customer_id']})"
+        )
+        st.text(case["text"])

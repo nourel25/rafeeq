@@ -3,8 +3,10 @@
 import logging
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from langchain_core.messages import AIMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
@@ -13,11 +15,21 @@ from rafeeq.api.chat import graph_config, pause_of
 from rafeeq.api.login import ServicesDep, StaffName, current_staff
 from rafeeq.api.services import Services
 from rafeeq.api.tracing import traced
-from rafeeq.db.models import Refund, RefundStatus
+from rafeeq.db.models import (
+    CaseStatus,
+    Customer,
+    Escalation,
+    Refund,
+    RefundStatus,
+    Ticket,
+)
 from rafeeq.tools.actions import decide_refund, describe_refund
 
 logger = logging.getLogger(__name__)
 
+# For when the LLM cannot write the reply itself.
+APPROVED_REPLY = "تمت الموافقة على الاسترداد رقم {refund_id} بمبلغ {amount} ريال."
+REJECTED_REPLY = "تم رفض طلب الاسترداد رقم {refund_id}. السبب: {note}"
 
 # Every endpoint here needs a staff login, also the ones that do not use the name.
 router = APIRouter(prefix="/approvals", dependencies=[Depends(current_staff)])
@@ -31,6 +43,18 @@ class PendingRefund(BaseModel):
     products: list[str]
     amount_sar: Decimal
     reason: str
+    created_at: datetime
+
+
+class OpenCase(BaseModel):
+    """A ticket or an escalation. Staff can read them here, but not close them yet."""
+
+    kind: Literal["ticket", "escalation"]
+    case_id: int
+    customer_id: int
+    customer_name: str
+    order_id: int | None
+    text: str
     created_at: datetime
 
 
@@ -75,6 +99,33 @@ def pending(services: ServicesDep) -> list[PendingRefund]:
         ]
 
 
+@router.get("/cases")
+def open_cases(services: ServicesDep) -> list[OpenCase]:
+    """Oldest first."""
+    cases = []
+    with services.sessions() as db:
+        for kind, model in (("ticket", Ticket), ("escalation", Escalation)):
+            rows = db.execute(
+                select(model, Customer.name)
+                .join(Customer, Customer.id == model.customer_id)
+                .where(model.status == CaseStatus.OPEN)
+            )
+            for row, name in rows:
+                is_ticket = kind == "ticket"
+                cases.append(
+                    OpenCase(
+                        kind=kind,
+                        case_id=row.id,
+                        customer_id=row.customer_id,
+                        customer_name=name,
+                        order_id=row.order_id if is_ticket else None,
+                        text=row.description if is_ticket else row.summary,
+                        created_at=row.created_at,
+                    )
+                )
+    return sorted(cases, key=lambda case: case.created_at)
+
+
 @router.post("/{refund_id}")
 def decide(
     refund_id: int, decision: Decision, staff: StaffName, services: ServicesDep
@@ -85,13 +136,17 @@ def decide(
             raise HTTPException(409, "this refund is not waiting for a decision")
         status = refund.status
         customer_id, conversation_id = refund.order.customer_id, refund.conversation_id
-    # The decision is saved. If the LLM is down now, the customer's next message
-    # resumes the conversation instead.
+        template = APPROVED_REPLY if decision.approved else REJECTED_REPLY
+        reply = template.format(
+            refund_id=refund.id, amount=refund.amount, note=refund.decision_note
+        )
+    # The decision is saved, so an LLM that is down must not leave the customer
+    # waiting for it.
     try:
         resumed = resume_conversation(services, customer_id, conversation_id, refund_id)
     except Exception:
         logger.exception("could not resume the conversation of refund %s", refund_id)
-        resumed = False
+        resumed = reply_without_llm(services, customer_id, conversation_id, reply)
     return DecisionResult(
         refund_id=refund_id, status=status, conversation_resumed=resumed
     )
@@ -111,4 +166,17 @@ def resume_conversation(
             traced(config, customer_id, conversation_id),
             context=context,
         )
+    return True
+
+
+def reply_without_llm(
+    services: Services, customer_id: int, conversation_id: str, reply: str
+) -> bool:
+    """End the turn with a fixed reply, if only the LLM's reply is missing. Otherwise
+    the customer's next message resumes the conversation."""
+    config = graph_config(customer_id, conversation_id)
+    if services.graph.get_state(config).next != ("agent",):
+        return False
+    message = {"messages": [AIMessage(reply)]}
+    services.graph.update_state(config, message, as_node="agent")
     return True

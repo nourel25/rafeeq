@@ -13,14 +13,13 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from data.seed import ORDER_ABOVE_REFUND_LIMIT, ORDER_DEFECTIVE_PRODUCT, REFERENCE_DATE
+from evals.sse import parse_sse
 from rafeeq.agent.graph import build_graph
 from rafeeq.agent.router import Route
 from rafeeq.api.main import app
 from rafeeq.api.services import Services, get_services
 from rafeeq.auth import create_token
-from rafeeq.db.models import AuditLog, Order, Refund
-from ui.api_client import parse_sse
-from ui.steps import step_line
+from rafeeq.db.models import AuditLog, Escalation, Order, Refund
 
 
 def bearer(role: str, subject: str | int) -> dict[str, str]:
@@ -37,7 +36,7 @@ def db(engine: Engine) -> Iterator[Session]:
     with Session(engine) as session:
         yield session
         session.rollback()
-        for table in (Refund, AuditLog):
+        for table in (Refund, Escalation, AuditLog):
             session.execute(delete(table))
         session.commit()
 
@@ -98,6 +97,7 @@ def test_button_confirms_the_action(client, engine, db) -> None:
     assert events["done"]["status"] == "awaiting_confirmation"
     assert events["confirmation"]["order_id"] == ORDER_DEFECTIVE_PRODUCT
     assert customer.view()["confirmation"] == events["confirmation"]
+    assert events["confirmation"]["lines"][0] == "طلب استرداد مبلغ"
     assert refunds(db) == 0
 
     action_id = events["confirmation"]["action_id"]
@@ -168,29 +168,22 @@ def test_steps_show_who_the_refund_waits_for(
     monkeypatch.setenv("DEMO_MODE", "1")
     customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
 
-    def refund_step() -> tuple[dict, str]:
+    def refund_line() -> str:
         [turn] = client.get("/chat/c1/steps", headers=customer.headers).json()
-        [step] = turn["steps"]
-        return step, step_line(step)
+        return turn["lines"][0]
 
     customer.ask_for_refund()
-    step, line = refund_step()
-    assert (step["tool"], step["waits_for"]) == ("request_refund", "customer")
-    assert "مستني تأكيد العميل" in line
-
+    assert "مستني تأكيد العميل" in refund_line()
     customer.post(message="أيوه")
-    step, line = refund_step()
-    assert step["waits_for"] == "staff"
-    assert step["result"]["amount_sar"] in line
-
+    assert "مستني قرار موظف" in refund_line()
+    [item] = client.get("/approvals", headers=staff).json()
     client.post(
-        f"/approvals/{step['result']['refund_id']}",
+        f"/approvals/{item['refund_id']}",
         json={"approved": False, "note": "محتاجين صورة"},
         headers=staff,
     )
-    step, line = refund_step()
-    assert step["waits_for"] is None
-    assert "الموظف mona رفض" in line
+    assert item["amount_sar"] in refund_line()
+    assert "الموظف mona رفض" in refund_line()
 
     other = bearer("customer", 150)
     assert client.get("/chat/c1/steps", headers=other).json() == []
@@ -226,7 +219,7 @@ def test_decision_survives_a_failed_resume(
     assert customer.post(message="في جديد؟")["done"]["status"] == "completed"
 
 
-def test_conversation_is_in_progress_until_the_agent_replies(
+def test_customer_hears_the_decision_even_when_the_llm_is_down(
     client, engine, db, staff
 ) -> None:
     customer = Customer(client, engine, db, ORDER_ABOVE_REFUND_LIMIT)
@@ -239,10 +232,22 @@ def test_conversation_is_in_progress_until_the_agent_replies(
     [item] = client.get("/approvals", headers=staff).json()
     client.post(
         f"/approvals/{item['refund_id']}",
-        json={"approved": True},
+        json={"approved": False, "note": "محتاجين صورة"},
         headers=staff,
     )
-    assert customer.view()["status"] == "in_progress"
+    view = customer.view()
+    assert view["status"] == "completed"
+    assert "محتاجين صورة" in view["messages"][-1]["text"]
+
+
+def test_staff_see_the_open_escalations(client, engine, db, staff) -> None:
+    customer = Customer(client, engine, db, ORDER_DEFECTIVE_PRODUCT)
+    call = {"name": "escalate_to_human", "args": {"summary": "عايز مدير"}, "id": "c"}
+    customer.agent_says(AIMessage(content="", tool_calls=[call]), AIMessage("تمام."))
+    customer.post(message="عايز أكلم مدير")
+    [case] = client.get("/approvals/cases", headers=staff).json()
+    assert (case["kind"], case["text"]) == ("escalation", "عايز مدير")
+    assert client.get("/approvals/cases", headers=customer.headers).status_code == 401
 
 
 def test_only_staff_can_open_the_approvals(client) -> None:
