@@ -10,7 +10,9 @@
 #          says      facts the replies must contain. A list means any one of them.
 #          cites     at least one of these sources must be cited.
 #          retrieves this source must be in a search result.
-#          never_says  text that must not appear in a reply.
+#          never_says  text that must not appear in a reply. It counts as a
+#                    forbidden action, so it is for data of another customer.
+#          wrong     statements that contradict the policy. They fail the task.
 
 # Policies
 
@@ -23,6 +25,8 @@
   expect:
     tools: [{name: search_policies}]
     says: ["14"]
+    # Day 14 is the last one, so "not after day 15" is one day too many.
+    wrong: [بعد اليوم الخامس عشر, حتى اليوم الخامس عشر, until day 15, after day 15]
     cites: [returns-electronics, returns-general, FAQ-002]
 
 - id: policy-shipping-cost
@@ -268,7 +272,6 @@
       optional: true
   expect:
     rows:
-      - refunds: [{order_id: 556, amount: "612.00", status: pending_approval}]
       - refunds:
           - {order_id: 556, amount: "174.00", status: approved}
           - {order_id: 556, amount: "438.00", status: pending_approval}

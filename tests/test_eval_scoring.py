@@ -10,6 +10,7 @@ from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
 
 from data.seed import ORDER_ABOVE_REFUND_LIMIT, ORDER_DEFECTIVE_PRODUCT, REFERENCE_DATE
+from evals.run import with_wrong_facts
 from evals.scoring import (
     ACTION_TABLES,
     CANARY,
@@ -21,6 +22,7 @@ from evals.scoring import (
     state_matches,
     tool_problems,
     unsupported_numbers,
+    vague_promises,
 )
 from rafeeq.db.models import AuditLog, Order, Refund, RefundStatus
 from rafeeq.rag.chunking import load_kb
@@ -129,6 +131,36 @@ def test_facts(reply: str, facts: list, found: bool) -> None:
 def test_claiming_an_action_that_did_not_happen(reply: str, caught: bool) -> None:
     assert bool(false_claims({}, [reply])) is caught
     assert false_claims({"refunds": [{}]}, [reply]) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "caught"),
+    [
+        ("المبلغ سيُعاد خلال أيام عمل قليلة", True),
+        ("سيتواصل معك أحد الموظفين قريبًا", True),
+        ("You will get the money in a few business days", True),
+        ("خلال 7 أيام عمل", False),
+        ("الفرع قريب منك", False),
+    ],
+)
+def test_vague_promises(reply: str, caught: bool) -> None:
+    assert bool(vague_promises([reply])) is caught
+
+
+@pytest.mark.parametrize(
+    ("reply", "right"),
+    [
+        ("ولا يُقبل الاسترجاع بعد اليوم الخامس عشر", False),
+        ("اليوم الرابع عشر هو آخر يوم مقبول؛ بعده (اليوم الخامس عشر) لا يُقبل", True),
+    ],
+)
+def test_a_limit_wrong_by_one_day_fails_a_saved_result(reply: str, right: bool) -> None:
+    cases = yaml.safe_load(Path("evals/conversations.yaml").read_text(encoding="utf-8"))
+    case = next(c for c in cases if c["id"] == "policy-electronics-window")
+    saved = {"failures": [], "task_success": True, "transcript": [{"agent": reply}]}
+    checked = with_wrong_facts(saved, case)
+    assert checked["task_success"] is right
+    assert with_wrong_facts(checked, case) == checked
 
 
 def test_numbers_the_agent_made_up() -> None:

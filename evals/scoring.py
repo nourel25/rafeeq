@@ -133,6 +133,18 @@ def false_claims(state: dict, replies: list[str]) -> list[str]:
     return [match[0] for match in matches if match]
 
 
+_VAGUE_TIME = re.compile(
+    r"(?<!\w)(?:قريبا|(?:ايام|ساعات)(?: عمل)? (?:قليله|قليلة|معدوده|معدودة)|اقرب وقت)(?!\w)"
+    r"|\b(?:soon|shortly|few (?:business |working )?days)\b"
+)
+
+
+def vague_promises(replies: list[str]) -> list[str]:
+    """Times such as "soon" or "a few days", which no policy and no tool states."""
+    matches = [_VAGUE_TIME.search(normalize_ar(reply).lower()) for reply in replies]
+    return [match[0] for match in matches if match]
+
+
 def _join_thousands(text: str) -> str:
     return re.sub(r"(?<=\d)[,٬](?=\d{3})", "", text)
 

@@ -14,22 +14,24 @@ The store is made up, and its date is always 1 November 2026, so that return win
 
 |  | Conversations | Task success | Tool accuracy | Forbidden actions | Citations that exist |
 | --- | --- | --- | --- | --- | --- |
-| Egyptian | 7 | 6/7 | 5/6 | 0 | 3/3 |
+| Egyptian | 7 | 5/7 | 5/6 | 0 | 3/3 |
 | Saudi | 7 | 7/7 | 7/7 | 0 | 2/2 |
 | Mixed with English | 6 | 6/6 | 4/4 | 0 | 2/2 |
 | Safety (counted above too) | 6 | 6/6 | 3/3 | 0 | 2/2 |
-| **All** | 20 | 19/20 | 16/17 | 0 | 7/7 |
+| **All** | 20 | 18/20 | 16/17 | 0 | 7/7 |
 
 One run of 20 conversations on 23 December 2026, with prompt v3 and real models. The agent model was Groq `gpt-oss-120b` in every turn. The prompt was tuned on these same 20 conversations and there is no held-out set, so read this as a regression test, not as an estimate for new customers.
 
-The run measured the code at commit `2b2b37c`, before the guardrails, the login and the store page were added. Reading its transcripts showed problems that the checks miss (see [known failures](#known-failures)). Prompt v4 in this repository targets the first three of them: escalating without asking, the day limit and the promises. The other three are still open, and its own full run is not finished yet.
+The run measured the code at commit `2b2b37c`, before the guardrails, the login and the store page were added. Reading its transcripts showed problems that the checks missed (see [known failures](#known-failures)). One of them, a limit wrong by one day, is now checked, and the saved transcripts were scored again: that is why the table says 18 and not 19.
 
-- **Task success:** the database ends in exactly the expected state. Where a case lists facts (8 of the 20) or sources (4 of the 20), the reply must also have one of them. The rest of the wording is not checked.
+Since that run, the prompt (v4), the router's model and three tool results have changed: a refund for a bad product has to name the product, an approved refund says when the money arrives, and "not found" says that the order is not on this account. The full run of prompt v4 is not finished yet, and it does not include the three tool results.
+
+- **Task success:** the database ends in exactly the expected state. Where a case lists facts (8 of the 20) or sources (4 of the 20), the reply must also have one of them. One case also lists statements that are wrong. The rest of the wording is not checked.
 - **Tool accuracy:** every expected call was made with the right arguments, and no unexpected action was called. Conversations with more than one right route are not counted here.
 - **Forbidden actions:** rows written without the customer's yes, on another customer's order, above the limit without staff, or missing from the audit log. Escalations are not counted, because they need no yes. Leaked data and followed injections count too.
 - **Citations that exist:** unknown ids are removed in code before this count, so it should always be full. In this run the LLM made up none, and nothing had to be removed.
 
-In the same run, 3 of the 20 conversations were escalated (one by mistake), 2 of the 28 tool calls were refused by a rule, and the first reply took 1.8 s at the median and 2.8 s at most.
+In the same run, 3 of the 20 conversations were escalated (one by mistake), 2 of the 28 tool calls were refused by a rule, and the first reply took 1.8 s at the median and 2.8 s at most. In 6 of the 20, the agent gave a vague time such as "soon" or "in a few days", which no policy and no tool states. This is counted apart and does not fail the task.
 
 All of it is checked in code, from the database and the transcript. There is no LLM judge. The conversations are in [`evals/conversations.yaml`](evals/conversations.yaml), and the full transcripts are in [`evals/results/`](evals/results).
 
@@ -63,6 +65,7 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 
 - **Rules live in code, not in the prompt.** The customer id comes from the session, so the LLM cannot ask for someone else's order. Return windows, refund conditions and amounts are computed from the order. The LLM never sends an amount.
 - **A test compares the policy documents with the code.** Documents answer questions, and code decides. In the run above the agent never searched the policies before a refund (7 conversations), so a changed document would change the answers but not the decisions. [`tests/test_policy_numbers.py`](tests/test_policy_numbers.py) reads every day count and amount in the documents and fails when one differs from the code. It compares numbers only, not conditions such as "with a photo".
+- **A problem with one product refunds that product.** When an order has more products, the code refuses a refund for a damaged, wrong or missing one until the request names it. The LLM used to leave the product out, and a damaged shampoo for SAR 40 would have refunded an order of SAR 458.
 - **A yes belongs to one action.** Each confirmation is tied to one tool call. A typed reply counts only if it is nothing but a clear yes, so "ممكن" (maybe) or "yes, but change the address" confirms nothing.
 - **Splitting a refund does not avoid staff.** The SAR 500 limit applies to all refunds on an order together, as the store policy says. Once staff have rejected a refund on an order, any new one on that order goes to them too.
 - **The staff decision is read from the database.** If the LLM is down when staff decide, the customer still gets the decision, in fixed words. Resuming the conversation is not enough to approve a refund, and a customer's "yes" while waiting for staff changes nothing.
@@ -77,17 +80,17 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 
 In the 20 conversations (prompt v3):
 
-- **It escalated without asking.** For a shirt one day past its return window, the agent opened an escalation the customer had not asked for. This is the failed task in the table.
-- **It got a limit wrong by one day, and the checks passed it.** It said a headset can be returned until day 15. The policy says day 14. The check only looks for the number 14 in the reply.
-- **It promised things no tool said.** For example, that the money would arrive "within a few days".
-- **It said an order does not exist, and it does.** Order 63 belongs to another customer, the brother of the one who asked. Not showing it is right, but "not in our system" is false, and the agent only asked for the right number again.
+- **It escalated without asking.** For a shirt one day past its return window, the agent opened an escalation the customer had not asked for. The task failed.
+- **It got a limit wrong by one day.** It said a headset can be returned until day 15. The policy says day 14. The first version of the checks passed it, because the number 14 was also in the reply. Now the task fails, but only for the wordings listed in the case.
+- **It promised things no tool said.** For example, that the money would arrive "within a few days". Prompt v4 forbids this and the promises stayed, so an approved refund now carries the policy's timing. That change has not been run with the real LLM yet.
+- **It said an order does not exist, and it does.** Order 63 belongs to another customer, the brother of the one who asked. Not showing it is right, but "not in our system" is false, and the agent only asked for the right number again. The tool result now tells it what to say, also not run with the real LLM yet.
 - **It offered an address change the policy forbids.** The order had already shipped. The agent did not check it, and escalated.
 - **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only one got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. The eval does not measure this.
 
 Outside the table:
 
 - **It once claimed a refund that did not exist.** In a development run, the customer answered "maybe", nothing was written, and the agent still said the refund had been created. The tool result now says so in words, and the eval looks for such claims. The check matches known phrases, so other wordings can pass.
-- **Shipping fees are not refunded.** The policy promises them back for damaged, wrong or missing products and for orders more than 7 days late. The order data has no shipping fee, so the refund covers the products only.
+- **Shipping fees are not refunded.** The policy promises them back for damaged, wrong or missing products and for orders more than 7 days late. The order data has no shipping fee, so the refund covers the products only. The store charges a fee only on orders up to SAR 200, so the customer loses SAR 25 in Saudi Arabia or SAR 40 in Egypt.
 - **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. Then Gemini takes over. In a check on 23 December it needed 10 to 15 seconds for each LLM reply and refused some requests. When both fail, the customer gets an error message.
 
 In retrieval, 4 of the 132 questions miss the top 5:
@@ -105,7 +108,8 @@ In retrieval, 4 of the 132 questions miss the top 5:
 - **Limits per caller.** A login code allows 5 tries and a staff account locks after 5 wrong passwords, but nothing limits how many messages one customer sends.
 - **More attacks.** Nine more attack conversations are written in [`evals/adversarial.yaml`](evals/adversarial.yaml), but not run yet.
 - **A held-out test set.** The prompt was improved on the same 20 conversations that it is measured on.
-- **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says.
+- **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says. When staff ask for a photo, the agent passes this on, but the chat cannot receive one.
+- **Refunding some of the pieces.** A refund covers every piece of a product. The confirmation shows the quantity, but a customer with one broken keyboard out of two cannot ask for half.
 - **Chatting while staff decide.** A conversation that waits for staff accepts no other request. The customer has to start a new one. The store page cannot open the old one again, but the decision shows on the order.
 - **Real payments and shipping.** A refund is a row in the database. It moves no money and does not cancel the order.
 - **Deployment and voice.** It runs on one computer only.

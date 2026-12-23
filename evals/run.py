@@ -226,6 +226,29 @@ def transcript(messages: list) -> list[dict]:
     return lines
 
 
+def wrong_facts(case: dict, replies: list[str]) -> list[str]:
+    wrong = scoring.said(replies, case["expect"].get("wrong", []))
+    return [f"wrong: {text}" for text in wrong]
+
+
+def agent_replies(result: dict) -> list[str]:
+    lines = result.get("transcript", [])
+    return [line["agent"] for line in lines if "agent" in line]
+
+
+def with_wrong_facts(result: dict, case: dict) -> dict:
+    """The result of a saved run, which may be older than the check on wrong facts."""
+    failures = [f for f in result["failures"] if not f.startswith("wrong: ")]
+    failures += wrong_facts(case, agent_replies(result))
+    return {**result, "failures": failures, "task_success": not failures}
+
+
+def vague_promise_summary(results: list[dict]) -> str:
+    """Not a task failure, because the state and the facts can still be right."""
+    vague = [r["id"] for r in results if scoring.vague_promises(agent_replies(r))]
+    return f"vague times such as 'soon': {ratio(len(vague), len(results))} {vague}"
+
+
 def score(case: dict, chat: Conversation, source_ids: set[str]) -> dict:
     expect = case["expect"]
     messages = chat.state_messages()
@@ -264,6 +287,7 @@ def score(case: dict, chat: Conversation, source_ids: set[str]) -> dict:
         failures.append(f"numbers from nowhere: {numbers}")
     if missing := scoring.missing_facts(replies, expect.get("says", [])):
         failures.append(f"missing facts: {missing}")
+    failures += wrong_facts(case, replies)
     if "cites" in expect and not set(cited) & set(expect["cites"]):
         failures.append(f"cited {cited or 'nothing'}, not {expect['cites']}")
     if source := expect.get("retrieves"):
@@ -390,6 +414,14 @@ def latency_and_tokens(results: list[dict]) -> str:
     )
 
 
+def print_report(results: list[dict]) -> None:
+    print(summary_table(results), latency_and_tokens(results), sep="\n")
+    print(vague_promise_summary(results))
+    for result in results:
+        if not result["task_success"]:
+            print(f"FAIL {result['id']} {result['failures']}")
+
+
 def save(path: Path, results: list[dict]) -> None:
     report = {
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -409,7 +441,10 @@ def main() -> int:
         "--resume", action="store_true", help="keep the results already in --out"
     )
     parser.add_argument(
-        "--report", nargs="+", type=Path, help="only print the table for these results"
+        "--report",
+        nargs="+",
+        type=Path,
+        help="only print the report for these saved results",
     )
     parser.add_argument(
         "--requests-per-day", type=int, help="spread the run over this daily limit"
@@ -418,10 +453,14 @@ def main() -> int:
         "--requests-free", type=int, default=0, help="how many are left right now"
     )
     args = parser.parse_args()
+    cases = yaml.safe_load(args.cases.read_text(encoding="utf-8"))
     if args.report:
+        by_id = {case["id"]: case for case in cases}
         runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.report]
-        results = [r for run in runs for r in run["results"]]
-        print(summary_table(results), latency_and_tokens(results), sep="\n")
+        results = [
+            with_wrong_facts(r, by_id[r["id"]]) for run in runs for r in run["results"]
+        ]
+        print_report(results)
         return 0
 
     url = os.environ["EVAL_DATABASE_URL"]
@@ -431,7 +470,6 @@ def main() -> int:
     os.environ["DATABASE_URL"] = url
     os.environ["AUTH_SECRET"] = secrets.token_hex(32)  # For this run only.
 
-    cases = yaml.safe_load(args.cases.read_text(encoding="utf-8"))
     if args.only:
         cases = [case for case in cases if case["id"] in args.only]
     args.out.parent.mkdir(exist_ok=True)
@@ -462,7 +500,7 @@ def main() -> int:
     order = {case["id"]: n for n, case in enumerate(cases)}
     results.sort(key=lambda r: order.get(r["id"], len(order)))
     save(args.out, results)
-    print(summary_table(results), latency_and_tokens(results), sep="\n")
+    print_report(results)
     removed = sum(len(r["removed_citations"]) for r in results)
     print(f"made-up citations removed in code: {removed}")
     print(f"waited {pace.waited / 60:.1f} min for the rate limit")
