@@ -12,11 +12,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command, StateSnapshot
 from pydantic import BaseModel, Field, model_validator
 
+from rafeeq.agent.citations import CitationStream, retrieved_sources
 from rafeeq.agent.confirmation import read_confirmation
 from rafeeq.agent.context import Context, thread_id
 from rafeeq.api.services import Services, get_services
@@ -114,12 +115,23 @@ def answer_to(pause: dict, request: ChatRequest) -> dict | None:
     return {"decided": True, "text": request.message}
 
 
+def token(text: str) -> ServerSentEvent:
+    return ServerSentEvent(event="token", data={"text": text})
+
+
 def agent_events(
-    services: Services, config: RunnableConfig, context: Context, graph_input
+    services: Services,
+    config: RunnableConfig,
+    context: Context,
+    graph_input,
+    history: list,
 ) -> Iterator[ServerSentEvent]:
+    citations = CitationStream(retrieved_sources(history))
     for chunk, metadata in services.graph.stream(
         graph_input, config=config, context=context, stream_mode="messages"
     ):
+        if isinstance(chunk, ToolMessage):
+            citations.allowed |= retrieved_sources([chunk])
         if metadata.get("langgraph_node") != "agent":
             continue
         # A streamed chunk has tool_call_chunks, a whole message has tool_calls.
@@ -127,8 +139,10 @@ def agent_events(
         for call in calls:
             if call.get("name"):
                 yield ServerSentEvent(event="tool", data={"name": call["name"]})
-        if chunk.text:
-            yield ServerSentEvent(event="token", data={"text": chunk.text})
+        if text := citations.feed(chunk.text):
+            yield token(text)
+    if text := citations.finish():
+        yield token(text)
 
 
 def chat_events(
@@ -138,7 +152,8 @@ def chat_events(
     streamed = False
     with services.sessions() as db:
         context = services.context(db, customer_id, conversation_id)
-        pause = pause_of(services.graph.get_state(config))
+        before = services.graph.get_state(config)
+        pause = pause_of(before)
 
         if pause is None and request.message:
             graph_input = {"messages": [HumanMessage(request.message)]}
@@ -151,7 +166,9 @@ def chat_events(
             return
 
         if graph_input is not None:
-            for event in agent_events(services, config, context, graph_input):
+            history = before.values.get("messages", [])
+            events = agent_events(services, config, context, graph_input, history)
+            for event in events:
                 streamed = streamed or event.event == "token"
                 yield event
 
@@ -165,7 +182,7 @@ def chat_events(
     if reply and not streamed:
         # The router's refusal, the give-up reply and the waiting notice do not
         # come from a stream.
-        yield ServerSentEvent(event="token", data={"text": reply})
+        yield token(reply)
     if status == "awaiting_confirmation":
         yield ServerSentEvent(event="confirmation", data=pause)
     yield ServerSentEvent(

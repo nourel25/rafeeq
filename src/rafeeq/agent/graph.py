@@ -23,6 +23,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from rafeeq.agent.citations import clean_citations, retrieved_sources
 from rafeeq.agent.context import Context
 from rafeeq.agent.prompts import ROUTER_PROMPT, SYSTEM_PROMPT
 from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, recent_conversation
@@ -104,6 +105,16 @@ def build_graph(
         reply = model.invoke([system, *state["messages"]])
         if not reply.tool_calls and not reply.text.strip():
             reply = AIMessage(content=GIVE_UP_REPLY)
+        text, removed = clean_citations(
+            reply.text, retrieved_sources(state["messages"])
+        )
+        if removed:
+            logger.warning("removed made-up citations: %s", removed)
+            # Kept on the message, so the eval can count them.
+            extra = {**reply.additional_kwargs, "removed_citations": removed}
+            reply = reply.model_copy(
+                update={"content": text, "additional_kwargs": extra}
+            )
         return {"messages": [reply]}
 
     def confirm(state: State, runtime: Runtime[Context]) -> dict:

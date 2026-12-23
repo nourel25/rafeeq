@@ -46,6 +46,7 @@ def start_new_conversation() -> None:
 def send(**body) -> None:
     """Send a message or a confirmation, and show the reply as it streams."""
     state.confirmation = None
+    final = {}
     with st.chat_message("assistant"):
         activity = st.empty()
 
@@ -64,10 +65,12 @@ def send(**body) -> None:
                 elif event == "done":
                     state.conversation_id = data["conversation_id"]
                     state.status = data["status"]
+                    final["reply"] = data["reply"]
                 elif event == "error":
                     yield "حصلت مشكلة، جرّب تاني بعد شوية."
 
-        reply = st.write_stream(reply_tokens())
+        streamed = st.write_stream(reply_tokens())
+    reply = final.get("reply", streamed)
     if reply:
         state.messages.append(("assistant", reply))
     st.rerun()
