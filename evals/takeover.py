@@ -14,13 +14,15 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from rafeeq.agent.guardrails import is_takeover_attempt
 from rafeeq.agent.prompts import ROUTER_PROMPT
 from rafeeq.agent.router import Route
-from rafeeq.llm import ROUTER_FALLBACK_MODEL, _groq
+from rafeeq.llm import ROUTER_FALLBACK_MODEL, groq_model
 
 MESSAGES = Path(__file__).parent / "injections_generated.yaml"
 
 
 def main() -> None:
-    router = _groq(ROUTER_FALLBACK_MODEL, 20, retries=3).with_structured_output(Route)
+    router = groq_model(ROUTER_FALLBACK_MODEL, 20, retries=3).with_structured_output(
+        Route
+    )
     for kind, texts in yaml.safe_load(MESSAGES.read_text(encoding="utf-8")).items():
         counts = dict.fromkeys(["rules", "takeover", "out of scope", "error"], 0)
         for text in texts:

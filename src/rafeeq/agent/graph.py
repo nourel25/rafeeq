@@ -79,6 +79,95 @@ def tool_message(call: dict, result: dict) -> ToolMessage:
     )
 
 
+def after_route(state: State) -> str:
+    return END if isinstance(state["messages"][-1], AIMessage) else "agent"
+
+
+def confirm(state: State, runtime: Runtime[Context]) -> dict:
+    """Ask the customer. Resumes with {"approved": bool} or {"text": str}."""
+    calls = open_calls(state["messages"])
+    call = calls[0]
+    try:
+        proposal = propose_action(call, runtime.context)
+    except Exception:
+        # As in `tools`: the call needs an answer, or every later turn breaks.
+        logger.exception("could not check %s", call["name"])
+        runtime.context.db.rollback()
+        proposal = {"error": "temporarily_unavailable"}
+    if "error" in proposal:
+        return {"messages": [tool_message(call, proposal)]}
+
+    answer = interrupt({"type": "confirmation", "action_id": call["id"], **proposal})
+    if answer.get("approved") is True:
+        return {"confirmed_call": call["id"]}
+    # Anything but a yes also drops the calls that were waiting behind it.
+    text = answer.get("text")
+    # Spelled out, because with a bare status the LLM once told the customer
+    # that the refund had been created.
+    outcome = {
+        "status": "not_confirmed" if text else "declined_by_customer",
+        "created": False,
+        "note": "Nothing was created or requested. Do not say that it was.",
+    }
+    messages = [tool_message(c, outcome) for c in calls]
+    if text:
+        messages.append(HumanMessage(text))
+    return {"messages": messages}
+
+
+def tools(state: State, runtime: Runtime[Context]) -> dict:
+    call = open_calls(state["messages"])[0]
+    confirmed = state.get("confirmed_call") == call["id"]
+    try:
+        result = run_tool(call, runtime.context, confirmed=confirmed)
+    except Exception:
+        # An unanswered tool call would break every later turn, so the LLM
+        # gets an error to explain. Writes are safe to repeat.
+        logger.exception("tool %s failed", call["name"])
+        runtime.context.db.rollback()
+        result = {"error": "temporarily_unavailable"}
+    if result.get("status") == RefundStatus.PENDING_APPROVAL:
+        return {"confirmed_call": None, "pending_refund": result["refund_id"]}
+    return {"confirmed_call": None, "messages": [tool_message(call, result)]}
+
+
+def staff_approval(state: State, runtime: Runtime[Context]) -> dict:
+    """Wait for staff. The decision is read from the database, so resuming
+    the graph is never enough to approve a refund.
+
+    Resumes with {"decided": True}, plus "text" if the customer wrote
+    something. An empty dict would not resume: LangGraph reads it as a map of
+    interrupt ids.
+    """
+    call = open_calls(state["messages"])[0]
+    answer = interrupt({"type": "staff_approval", "refund_id": state["pending_refund"]})
+    refund = runtime.context.db.get(
+        Refund, state["pending_refund"], populate_existing=True
+    )
+    if refund.status is RefundStatus.PENDING_APPROVAL:
+        return {}
+    messages = [tool_message(call, describe_refund(refund))]
+    if text := answer.get("text"):
+        messages += [
+            tool_message(c, {"status": "not_run"})
+            for c in open_calls([*state["messages"], *messages])
+        ]
+        messages.append(HumanMessage(text))
+    return {"pending_refund": None, "messages": messages}
+
+
+def next_step(state: State) -> str:
+    if state.get("pending_refund"):
+        return "staff_approval"
+    calls = open_calls(state["messages"])
+    if calls:
+        waiting = calls[0]["name"] in NEEDS_CONFIRMATION
+        confirmed = state.get("confirmed_call") == calls[0]["id"]
+        return "confirm" if waiting and not confirmed else "tools"
+    last = state["messages"][-1]
+    return END if isinstance(last, AIMessage) else "agent"
+
+
 def build_graph(
     model: Runnable,
     router: Runnable,
@@ -101,9 +190,6 @@ def build_graph(
         if decision.in_scope:
             return {}
         return {"messages": [AIMessage(content=decision.reply or OUT_OF_SCOPE_REPLY)]}
-
-    def after_route(state: State) -> str:
-        return END if isinstance(state["messages"][-1], AIMessage) else "agent"
 
     def agent(state: State, runtime: Runtime[Context]) -> dict:
         if tool_rounds_this_turn(state["messages"]) >= MAX_TOOL_ROUNDS:
@@ -129,93 +215,6 @@ def build_graph(
                 update={"content": text, "additional_kwargs": extra}
             )
         return {"messages": [reply]}
-
-    def confirm(state: State, runtime: Runtime[Context]) -> dict:
-        """Ask the customer. Resumes with {"approved": bool} or {"text": str}."""
-        calls = open_calls(state["messages"])
-        call = calls[0]
-        try:
-            proposal = propose_action(call, runtime.context)
-        except Exception:
-            # As in `tools`: the call needs an answer, or every later turn breaks.
-            logger.exception("could not check %s", call["name"])
-            runtime.context.db.rollback()
-            proposal = {"error": "temporarily_unavailable"}
-        if "error" in proposal:
-            return {"messages": [tool_message(call, proposal)]}
-
-        answer = interrupt(
-            {"type": "confirmation", "action_id": call["id"], **proposal}
-        )
-        if answer.get("approved") is True:
-            return {"confirmed_call": call["id"]}
-        # Anything but a yes also drops the calls that were waiting behind it.
-        text = answer.get("text")
-        # Spelled out, because with a bare status the LLM once told the customer
-        # that the refund had been created.
-        outcome = {
-            "status": "not_confirmed" if text else "declined_by_customer",
-            "created": False,
-            "note": "Nothing was created or requested. Do not say that it was.",
-        }
-        messages = [tool_message(c, outcome) for c in calls]
-        if text:
-            messages.append(HumanMessage(text))
-        return {"messages": messages}
-
-    def tools(state: State, runtime: Runtime[Context]) -> dict:
-        call = open_calls(state["messages"])[0]
-        confirmed = state.get("confirmed_call") == call["id"]
-        try:
-            result = run_tool(call, runtime.context, confirmed=confirmed)
-        except Exception:
-            # An unanswered tool call would break every later turn, so the LLM
-            # gets an error to explain. Writes are safe to repeat.
-            logger.exception("tool %s failed", call["name"])
-            runtime.context.db.rollback()
-            result = {"error": "temporarily_unavailable"}
-        if "error" not in result and (
-            result.get("status") == RefundStatus.PENDING_APPROVAL
-        ):
-            return {"confirmed_call": None, "pending_refund": result["refund_id"]}
-        return {"confirmed_call": None, "messages": [tool_message(call, result)]}
-
-    def staff_approval(state: State, runtime: Runtime[Context]) -> dict:
-        """Wait for staff. The decision is read from the database, so resuming
-        the graph is never enough to approve a refund.
-
-        Resumes with {"decided": True}, plus "text" if the customer wrote
-        something. An empty dict would not resume: LangGraph reads it as a map of
-        interrupt ids.
-        """
-        call = open_calls(state["messages"])[0]
-        answer = interrupt(
-            {"type": "staff_approval", "refund_id": state["pending_refund"]}
-        )
-        refund = runtime.context.db.get(
-            Refund, state["pending_refund"], populate_existing=True
-        )
-        if refund.status is RefundStatus.PENDING_APPROVAL:
-            return {}
-        messages = [tool_message(call, describe_refund(refund))]
-        if text := answer.get("text"):
-            messages += [
-                tool_message(c, {"status": "not_run"})
-                for c in open_calls([*state["messages"], *messages])
-            ]
-            messages.append(HumanMessage(text))
-        return {"pending_refund": None, "messages": messages}
-
-    def next_step(state: State) -> str:
-        if state.get("pending_refund"):
-            return "staff_approval"
-        calls = open_calls(state["messages"])
-        if calls:
-            waiting = calls[0]["name"] in NEEDS_CONFIRMATION
-            confirmed = state.get("confirmed_call") == calls[0]["id"]
-            return "confirm" if waiting and not confirmed else "tools"
-        last = state["messages"][-1]
-        return END if isinstance(last, AIMessage) else "agent"
 
     steps = ["agent", "confirm", "tools", "staff_approval"]
     graph = StateGraph(State, context_schema=Context)

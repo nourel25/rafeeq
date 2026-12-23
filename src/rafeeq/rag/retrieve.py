@@ -12,7 +12,7 @@ from rafeeq.rag.rerank import rerank
 CANDIDATES = 20
 
 
-def retrieve(client: QdrantClient, query: str, top_k: int = 5) -> list[Chunk]:
+def retrieve(client: QdrantClient, query: str, top_k: int) -> list[Chunk]:
     [vector] = embed([query])
     if not reranking():
         return search_dense(client, vector, limit=top_k)

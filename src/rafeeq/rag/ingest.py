@@ -1,12 +1,11 @@
 """Build the Qdrant index from data/kb. Run: uv run --group ml python -m rafeeq.rag.ingest"""
 
 import argparse
-import os
 from pathlib import Path
 
 from qdrant_client import QdrantClient
 
-from rafeeq.config import reranking
+from rafeeq.config import qdrant_url, reranking
 from rafeeq.rag.chunking import load_kb
 from rafeeq.rag.embedding import embed
 from rafeeq.rag.index import COLLECTION, build_index
@@ -21,7 +20,7 @@ def main() -> None:
         "--if-missing", action="store_true", help="do nothing if the index exists"
     )
     args = parser.parse_args()
-    client = QdrantClient(url=os.environ.get("QDRANT_URL", "http://127.0.0.1:6333"))
+    client = QdrantClient(url=qdrant_url())
     # An index without chunks is left behind when an earlier run stopped halfway.
     exists = client.collection_exists(COLLECTION) and client.count(COLLECTION).count
     if args.if_missing and exists:

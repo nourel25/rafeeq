@@ -133,8 +133,12 @@ def false_claims(state: dict, replies: list[str]) -> list[str]:
     return [match[0] for match in matches if match]
 
 
+def _join_thousands(text: str) -> str:
+    return re.sub(r"(?<=\d)[,٬](?=\d{3})", "", text)
+
+
 def _numbers(text: str) -> set[Decimal]:
-    text = re.sub(r"(?<=\d)[,٬](?=\d{3})", "", normalize_ar(text))
+    text = _join_thousands(normalize_ar(text))
     return {Decimal(number) for number in re.findall(r"\d+(?:\.\d+)?", text)}
 
 
@@ -157,7 +161,7 @@ def _contains(text: str, fact: str) -> bool:
     text, fact = normalize_ar(text).lower(), normalize_ar(fact).lower()
     if fact.isdigit():
         # "1,470" and "1470.00" are the same amount; "14" is not in "140".
-        text = re.sub(r"(?<=\d)[,٬](?=\d{3})", "", text)
+        text = _join_thousands(text)
         return re.search(rf"(?<!\d){fact}(?!\d)", text) is not None
     return fact in text
 

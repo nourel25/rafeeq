@@ -35,9 +35,7 @@ def build_index(client: QdrantClient, chunks: list[Chunk], vectors: np.ndarray) 
     )
 
 
-def search_dense(
-    client: QdrantClient, query: np.ndarray, limit: int = 5
-) -> list[Chunk]:
+def search_dense(client: QdrantClient, query: np.ndarray, limit: int) -> list[Chunk]:
     hits = client.query_points(
         COLLECTION, query=query.tolist(), using=DENSE, limit=limit
     )
