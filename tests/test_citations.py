@@ -31,6 +31,7 @@ def test_sources_come_only_from_search_results() -> None:
         ("لا [**warranty-x**].", "لا.", ["warranty-x"]),
         ("المقاس [كبير جدًا]", "المقاس [كبير جدًا]", []),
         ("من غير مصادر", "من غير مصادر", []),
+        ("x [invoices, made-up]", "x", ["invoices", "made-up"]),
         ("التتبع [RFQ00000007]", "التتبع [RFQ00000007]", []),
     ],
 )

@@ -26,6 +26,11 @@ def qdrant_url() -> str:
     return os.environ.get("QDRANT_URL", "http://127.0.0.1:6333")
 
 
+def reranking() -> bool:
+    """Off in Docker, because the reranker is too slow without a GPU."""
+    return os.environ.get("RERANK", "1") != "0"
+
+
 def auth_secret() -> str:
     """Signs the login tokens. Without a real one, nobody can log in."""
     secret = os.environ.get("AUTH_SECRET", "")

@@ -6,11 +6,14 @@ from sqlalchemy.orm import Session
 from rafeeq.db.models import Order
 
 ORDER_NOT_FOUND = {"error": "order_not_found"}
+LARGEST_ID = 2**31 - 1  # Postgres raises an error for a larger INTEGER.
 
 
 def find_customer_order(
     session: Session, customer_id: int, order_id: int
 ) -> Order | None:
+    if order_id > LARGEST_ID:
+        return None
     order = session.get(Order, order_id)
     if order is None or order.customer_id != customer_id:
         return None

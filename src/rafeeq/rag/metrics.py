@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-K_VALUES = (1, 5)
+K_VALUES = (1, 3, 5)  # The agent gets the top 3.
 
 
 def first_hit(retrieved: list[str], relevant: list[str]) -> int | None:

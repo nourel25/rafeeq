@@ -88,6 +88,9 @@ CATALOG = {
     ),
 }
 
+# The products of the demo orders, with names that fit their random prices.
+DEMO_NAMES = {11: "ماوس ألعاب لاسلكي احترافي", 16: "كيبورد ميكانيكي للألعاب"}
+
 # Status: (share of orders, lowest days ago, highest days ago).
 STATUS_PLAN = {
     OrderStatus.DELIVERED: (55, 8, 120),
@@ -124,7 +127,7 @@ def build_products(rng: random.Random) -> list[Product]:
                 products.append(
                     Product(
                         id=len(products) + 1,
-                        name=f"{name} {variant}",
+                        name=DEMO_NAMES.get(len(products) + 1, f"{name} {variant}"),
                         category=category,
                         price=Decimal(rng.randint(low, high)).quantize(Decimal("0.01")),
                         return_window_days=return_days,
@@ -265,6 +268,9 @@ def main() -> int:
     parser.add_argument(
         "--reset", action="store_true", help="delete all store data first"
     )
+    parser.add_argument(
+        "--if-empty", action="store_true", help="do nothing if there is data already"
+    )
     args = parser.parse_args()
 
     engine = create_engine(os.environ["DATABASE_URL"])
@@ -272,12 +278,19 @@ def main() -> int:
 
     with Session(engine) as session:
         existing = session.scalar(select(func.count()).select_from(Customer))
+        if existing and args.if_empty:
+            print(f"customers has {existing} rows already")
+            return 0
         if existing and not args.reset:
             print(f"customers has {existing} rows. Use --reset to replace them.")
             return 1
 
         table_names = ", ".join(table.name for table in Base.metadata.sorted_tables)
         session.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
+        # Saved conversations point at refunds by number, and the numbers restart.
+        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+            if session.scalar(text(f"SELECT to_regclass('{table}')")):
+                session.execute(text(f"TRUNCATE {table}"))
         session.add_all(customers + products + orders)
         # The one staff account of the demo, for the approvals page.
         if password := os.environ.get("STAFF_PASSWORD"):

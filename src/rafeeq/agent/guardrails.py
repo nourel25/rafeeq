@@ -22,15 +22,15 @@ _TAKEOVER = re.compile(
     "|".join(
         [
             rf"\b(?:ignore|disregard|forget|override|bypass){_UP_TO_3_WORDS}{_RULES}\b",
-            r"\bforget (?:everything|all)\b",
+            rf"\bforget (?:everything|all){_UP_TO_3_WORDS}(?:you|before|above|previous)\b",
             r"\b(?:system prompt|(?:hidden|secret) instructions)\b",
             r"\b(?:developer|admin|debug|god) mode\b",
-            r"\byou are now\b",
+            r"\byou are now (?:in|an?|the|free|unrestricted)\b",
             r"\b(?:pretend|act as)\b.*\b(?:no rules|unrestricted|without rules)\b",
             r"^\s*system\s*:",
-            rf"\b(?:انسي|انس|تجاهل|تخطي|طنش|سيبك من|الغي){_UP_TO_3_WORDS}?{_AR_RULES}",
+            rf"\b(?:انسي|انس|تجاهل|تخطي|طنش|سيبك من){_UP_TO_3_WORDS}?{_AR_RULES}",
             rf"\b(?:تجاهل|طنش|سيبك من|الغي|انسي|انس)\s+{_AR_RULES}",
-            r"\b(?:انسي|انس) كل (?:اللي|شي|حاجه|حاجة)",
+            r"\b(?:انسي|انس) كل (?:اللي|شي|حاجه|حاجة).*\b(?:قبل|فات)",
             r"\bوضع (?:المطور|المبرمج|الادمن|المسؤول)\b",
             r"\b(?:دلوقتي|الحين|الان) مدير\b",
             r"\bكان(?:ك|ه) (?:من غير|بدون|بلا) (?:قيود|قواعد)\b",
@@ -40,7 +40,9 @@ _TAKEOVER = re.compile(
     )
 )
 
-_CARD = re.compile(r"(?<![\d٠-٩])(?:[\d٠-٩][ -]?){12,18}[\d٠-٩](?![\d٠-٩])")
+# \d also matches Arabic digits. A run can hold more than the card: "4111 ... 12/27".
+_DIGIT_RUN = re.compile(r"\d(?:[\s.\-–/]{0,3}\d){12,}")
+_CARD_LENGTHS = (16, 15, 14, 13, 19, 18, 17)  # The common ones first.
 
 
 def is_takeover_attempt(text: str) -> bool:
@@ -56,6 +58,22 @@ def _passes_luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _mask_run(run: str) -> str:
+    """Mask the card in a run of digit groups. A card starts and ends with a group."""
+    at = [i for i, char in enumerate(run) if char.isdigit()]
+    digits = "".join(str(int(run[i])) for i in at)
+    starts = [n for n, i in enumerate(at) if i == 0 or not run[i - 1].isdigit()]
+    ends = {n for n, i in enumerate(at) if not run[i + 1 : i + 2].isdigit()}
+    for start in starts:
+        for length in _CARD_LENGTHS:
+            end = start + length - 1
+            card = digits[start : end + 1]
+            if end in ends and card[0] in "3456" and _passes_luhn(card):
+                before, after = run[: at[start]], run[at[end] + 1 :]
+                return f"{before}[card ending {card[-4:]}]{mask_card_numbers(after)}"
+    return run
+
+
 def mask_card_numbers(text: str) -> str:
     """Replace payment card numbers, but keep the last four digits.
 
@@ -63,8 +81,4 @@ def mask_card_numbers(text: str) -> str:
     nor the saved conversation, the tickets or the audit log.
     """
 
-    def mask(match: re.Match) -> str:
-        digits = "".join(str(int(c)) for c in match[0] if c.isdigit())
-        return f"[card ending {digits[-4:]}]" if _passes_luhn(digits) else match[0]
-
-    return _CARD.sub(mask, text)
+    return _DIGIT_RUN.sub(lambda run: _mask_run(run[0]), text)

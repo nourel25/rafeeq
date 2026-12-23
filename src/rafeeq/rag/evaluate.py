@@ -11,6 +11,7 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient
 
+from rafeeq.config import reranking
 from rafeeq.rag.chunking import load_kb
 from rafeeq.rag.embedding import embed
 from rafeeq.rag.index import build_index, search_dense
@@ -45,7 +46,8 @@ def main() -> None:
     ranks = [first_hit(search(q["question"]), q["relevant"]) for q in questions]
     results = summarize_by_dialect([q["dialect"] for q in questions], ranks)
 
-    mode = "dense only" if args.dense_only else f"dense top-{DEPTH} + rerank"
+    dense_only = args.dense_only or not reranking()
+    mode = "dense only" if dense_only else f"dense top-{DEPTH} + rerank"
     print(f"Retrieval on {len(questions)} questions ({mode})\n")
     header = ["dialect", *(f"Hit@{k}" for k in K_VALUES), "MRR"]
     print("| " + " | ".join(header) + " |")

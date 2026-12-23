@@ -242,3 +242,17 @@ def test_a_failing_tool_does_not_break_the_conversation(db: Session) -> None:
     chat.send("سياسة الاسترجاع؟")
     assert chat.results() == [{"error": "temporarily_unavailable"}]
     assert chat.messages[-1].content == "آسف."
+
+
+def test_a_failing_check_does_not_break_the_conversation(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def database_error(*args) -> dict:
+        raise RuntimeError("database error")
+
+    monkeypatch.setattr("rafeeq.agent.graph.propose_action", database_error)
+    order_id = ORDER_DEFECTIVE_PRODUCT
+    replies = [asks(damaged(order_id)), AIMessage("حصلت مشكلة."), AIMessage("أهلًا")]
+    chat = Conversation(db, order_id, replies)
+    assert chat.send("مكسور") is None
+    assert chat.send("السلام عليكم") is None

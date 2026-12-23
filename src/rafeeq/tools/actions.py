@@ -247,6 +247,12 @@ def propose_refund(
     amount = sum((i.quantity * i.unit_price for i in items), Decimal(0))
     # The limit is on the order's total, so splitting a refund does not avoid it.
     order_total = amount + sum((r.amount for r in active), Decimal(0))
+    # After staff said no, a smaller request must not get through without them.
+    rejected = session.scalar(
+        select(Refund.id).where(
+            Refund.order_id == order_id, Refund.status == RefundStatus.REJECTED
+        )
+    )
     return {
         "action": "request_refund",
         "order_id": order_id,
@@ -254,7 +260,8 @@ def propose_refund(
         "products": [item.product.name for item in items],
         "reason": reason.value,
         "amount_sar": str(amount),
-        "needs_staff_approval": order_total > REFUND_APPROVAL_LIMIT,
+        "needs_staff_approval": order_total > REFUND_APPROVAL_LIMIT
+        or rejected is not None,
     }
 
 

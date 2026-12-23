@@ -5,7 +5,7 @@ r"""The agent graph.
 
 A router first checks that the message is for the store. Then the LLM asks for
 tools, they run one at a time, and the LLM answers. A message that tries to change
-the agent's rules gets a fixed reply, and reaches neither LLM. Two nodes pause the graph
+the agent's rules gets a fixed reply. Two nodes pause the graph
 with an interrupt: `confirm` waits for the customer before a return, refund or
 ticket, and `staff_approval` waits for a staff member on a large refund.
 
@@ -134,7 +134,13 @@ def build_graph(
         """Ask the customer. Resumes with {"approved": bool} or {"text": str}."""
         calls = open_calls(state["messages"])
         call = calls[0]
-        proposal = propose_action(call, runtime.context)
+        try:
+            proposal = propose_action(call, runtime.context)
+        except Exception:
+            # As in `tools`: the call needs an answer, or every later turn breaks.
+            logger.exception("could not check %s", call["name"])
+            runtime.context.db.rollback()
+            proposal = {"error": "temporarily_unavailable"}
         if "error" in proposal:
             return {"messages": [tool_message(call, proposal)]}
 

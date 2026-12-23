@@ -209,6 +209,22 @@ def test_splitting_a_refund_does_not_avoid_staff(db: Session) -> None:
     assert statuses[-1] == "pending_approval"
 
 
+def test_a_smaller_refund_after_a_rejection_needs_staff_again(db: Session) -> None:
+    order = recent_order_with_split_total(db)
+    caller = owner(db, order.id, today=order.delivered_at.date())
+    whole = request_refund(db, caller, "k1", order.id, RefundReason.DAMAGED)
+    decide_refund(db, whole["refund_id"], approved=False, staff="mona", note="no")
+    item = min(order.items, key=lambda i: i.quantity * i.unit_price)
+    part = request_refund(db, caller, "k2", order.id, RefundReason.DAMAGED, item.id)
+    assert part["status"] == "pending_approval"
+
+
+def test_an_impossible_order_number_is_not_found(db: Session) -> None:
+    caller = owner(db, ORDER_DEFECTIVE_PRODUCT)
+    result = propose_refund(db, caller, 966500000001, RefundReason.DAMAGED)
+    assert result == {"error": "order_not_found"}
+
+
 def test_same_item_is_not_refunded_twice(db: Session) -> None:
     order_id = ORDER_DEFECTIVE_PRODUCT
     caller, item = owner(db, order_id), first_item(db, order_id)
