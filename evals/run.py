@@ -8,6 +8,8 @@ It uses the real models, and a database of its own (EVAL_DATABASE_URL, whose nam
 must end in _eval), because it empties the action tables before each conversation.
 Finished conversations are kept in the results file, so a run that stops can go on
 with --resume. Only a provider error reruns a conversation, never a wrong answer.
+A full run makes about 50 agent requests. --requests-per-day spreads them out when
+the provider's daily limit is too low for that.
 """
 
 import argparse
@@ -45,6 +47,8 @@ STAFF_KEY = "eval-staff-key"
 # that is free, so the eval measures the agent and not the rate limit.
 TOKENS_PER_MINUTE = 8000
 TOKENS_FREE_BEFORE_A_TURN = 5000
+# With --requests-per-day, a conversation starts only when this many requests are free.
+REQUESTS_FREE_BEFORE_A_CONVERSATION = 6
 
 
 class ProviderError(Exception):
@@ -52,9 +56,16 @@ class ProviderError(Exception):
 
 
 class Pace:
-    def __init__(self) -> None:
+    def __init__(self, requests_per_day: int | None = None) -> None:
         self.used: deque[tuple[float, int]] = deque()
         self.waited = 0.0
+        self.seconds_per_request = 86400 / requests_per_day if requests_per_day else 0.0
+
+    def wait_for_requests(self, count: int) -> None:
+        """Wait until the daily limit gave back this many requests."""
+        pause = count * self.seconds_per_request
+        self.waited += pause
+        time.sleep(pause)
 
     def add(self, tokens: int) -> None:
         self.used.append((time.monotonic(), tokens))
@@ -274,6 +285,7 @@ def run_case(case: dict, services: Services, pace: Pace, source_ids: set[str]) -
         except ProviderError as error:
             print(f"  attempt {attempt}: {error}", flush=True)
             time.sleep(60)
+            pace.wait_for_requests(REQUESTS_FREE_BEFORE_A_CONVERSATION)
             continue
         return {**score(case, chat, source_ids), "attempts": attempt}
     # Counted as a failure, not left out.
@@ -347,6 +359,9 @@ def main() -> int:
     parser.add_argument(
         "--report", nargs="+", type=Path, help="only print the table for these results"
     )
+    parser.add_argument(
+        "--requests-per-day", type=int, help="spread the run over this daily limit"
+    )
     args = parser.parse_args()
     if args.report:
         runs = [json.loads(path.read_text(encoding="utf-8")) for path in args.report]
@@ -371,10 +386,11 @@ def main() -> int:
     done = {r["id"] for r in results}
 
     source_ids = {chunk.source_id for chunk in load_kb(Path("data/kb"))}
-    services, pace = get_services(), Pace()
+    services, pace = get_services(), Pace(args.requests_per_day)
     # Fails now, and not as a wrong answer later, if the models or Qdrant are down.
     services.retrieve("warm up", top_k=1)
     started = time.monotonic()
+    pace.wait_for_requests(REQUESTS_FREE_BEFORE_A_CONVERSATION)
     for case in cases:
         if case["id"] in done:
             continue
@@ -385,6 +401,7 @@ def main() -> int:
         details = result["failures"] + (result["tool_problems"] or [])
         minutes = (time.monotonic() - started) / 60
         print(f"{mark} {case['id']} ({minutes:.1f} min) {details or ''}", flush=True)
+        pace.wait_for_requests(sum(result.get("models", {}).values()))
 
     order = {case["id"]: n for n, case in enumerate(cases)}
     results.sort(key=lambda r: order.get(r["id"], len(order)))

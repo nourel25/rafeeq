@@ -1,8 +1,8 @@
 """Chat models, each with a fallback on another provider.
 
 Free-tier limits decide the split. gemini-3.5-flash allows 20 requests a day,
-and Groq's gpt-oss-120b allows 1,000 a day and 8,000 tokens a minute, so the
-agent runs on Groq first. The router is a small classification task, so it
+and Groq's gpt-oss-120b allows 100 a day and 8,000 tokens a minute (seen in a
+429 on 2026-12-23), so the agent runs on Groq first. The router is a small classification task, so it
 runs on the cheaper models, which have limits of their own.
 """
 
