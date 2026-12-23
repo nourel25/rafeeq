@@ -29,16 +29,19 @@ from rafeeq.db.models import (
     TicketCategory,
 )
 from rafeeq.tools.actions import (
+    MONEY_ARRIVES,
     Caller,
     RefundReason,
     create_return,
     create_ticket,
     decide_refund,
+    describe_refund,
     escalate_to_human,
     propose_refund,
     propose_return,
     request_refund,
 )
+from rafeeq.tools.orders import ORDER_NOT_FOUND
 
 TODAY = REFERENCE_DATE.date()
 
@@ -141,16 +144,12 @@ def test_item_must_belong_to_the_order(db: Session) -> None:
 def test_nobody_can_act_on_another_customers_order(db: Session) -> None:
     stranger = owner(db, ORDER_DEFECTIVE_PRODUCT, customer_id=150)
     order, item = ORDER_DEFECTIVE_PRODUCT, first_item(db, ORDER_DEFECTIVE_PRODUCT)
-    not_found = {"error": "order_not_found"}
-    assert create_return(db, stranger, "k1", order, item, "x") == not_found
-    assert (
-        request_refund(db, stranger, "k2", order, RefundReason.DAMAGED, item)
-        == not_found
-    )
-    assert (
-        create_ticket(db, stranger, "k3", TicketCategory.DAMAGED, "x", order)
-        == not_found
-    )
+    results = [
+        create_return(db, stranger, "k1", order, item, "x"),
+        request_refund(db, stranger, "k2", order, RefundReason.DAMAGED, item),
+        create_ticket(db, stranger, "k3", TicketCategory.DAMAGED, "x", order),
+    ]
+    assert results == [ORDER_NOT_FOUND] * 3
 
 
 def test_small_refund_is_approved_with_the_amount_from_the_order(db: Session) -> None:
@@ -163,6 +162,7 @@ def test_small_refund_is_approved_with_the_amount_from_the_order(db: Session) ->
     )
     assert result["status"] == "approved"
     assert Decimal(result["amount_sar"]) == db.get(Order, ORDER_DEFECTIVE_PRODUCT).total
+    assert result["money_arrives"] == MONEY_ARRIVES
 
 
 def test_refund_above_the_limit_waits_for_staff(db: Session) -> None:
@@ -171,8 +171,10 @@ def test_refund_above_the_limit_waits_for_staff(db: Session) -> None:
         db, caller, "key-1", ORDER_ABOVE_REFUND_LIMIT, RefundReason.DAMAGED
     )
     assert result["status"] == "pending_approval"
+    assert "money_arrives" not in result
 
     decided = decide_refund(db, result["refund_id"], True, "Mona", None)
+    assert describe_refund(decided)["money_arrives"] == MONEY_ARRIVES
     assert decided.status is RefundStatus.APPROVED
     assert decided.decided_by == "Mona"
     # The decision is final: a second click changes nothing.
@@ -225,6 +227,20 @@ def test_one_bad_product_does_not_refund_the_whole_order(
     assert Decimal(refund["amount_sar"]) == item.quantity * item.unit_price
 
 
+def test_the_customer_sees_how_many_pieces_are_refunded(db: Session) -> None:
+    order = next(
+        o
+        for o in db.scalars(select(Order).where(Order.status == OrderStatus.DELIVERED))
+        if len(o.items) == 1 and o.items[0].quantity == 2
+    )
+    caller = owner(db, order.id, today=order.delivered_at.date())
+    named = [f"{order.items[0].product.name} × 2"]
+    proposal = propose_refund(db, caller, order.id, RefundReason.DAMAGED)
+    assert proposal["products"] == named
+    refund = request_refund(db, caller, "k1", order.id, RefundReason.DAMAGED)
+    assert refund["products"] == named
+
+
 def test_a_late_order_is_refunded_as_a_whole(db: Session) -> None:
     order = next(
         o
@@ -255,7 +271,8 @@ def test_a_smaller_refund_after_a_rejection_needs_staff_again(db: Session) -> No
     by_amount = sorted(order.items, key=lambda i: i.quantity * i.unit_price)
     small, large = by_amount[0].id, by_amount[-1].id
     first = request_refund(db, caller, "k1", order.id, RefundReason.DAMAGED, large)
-    decide_refund(db, first["refund_id"], approved=False, staff="mona", note="no")
+    rejected = decide_refund(db, first["refund_id"], False, "mona", "no")
+    assert "money_arrives" not in describe_refund(rejected)
     second = request_refund(db, caller, "k2", order.id, RefundReason.DAMAGED, small)
     assert second["status"] == "pending_approval"
 
@@ -263,7 +280,7 @@ def test_a_smaller_refund_after_a_rejection_needs_staff_again(db: Session) -> No
 def test_an_impossible_order_number_is_not_found(db: Session) -> None:
     caller = owner(db, ORDER_DEFECTIVE_PRODUCT)
     result = propose_refund(db, caller, 966500000001, RefundReason.DAMAGED)
-    assert result == {"error": "order_not_found"}
+    assert result == ORDER_NOT_FOUND
 
 
 def test_same_item_is_not_refunded_twice(db: Session) -> None:

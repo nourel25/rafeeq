@@ -37,6 +37,14 @@ from rafeeq.tools.orders import ORDER_NOT_FOUND, find_customer_order
 from rafeeq.tools.returns import PROBLEM_REPORT_DAYS, check_return_eligibility
 
 LATE_REFUND_AFTER_DAYS = 7  # Past the expected delivery date.
+REFUND_BUSINESS_DAYS = 7
+BANK_BUSINESS_DAYS = 5
+# Without a date in the tool result, the LLM promised "a few business days".
+MONEY_ARRIVES = (
+    f"Within {REFUND_BUSINESS_DAYS} business days. If the product has to come back, "
+    "they start when it is accepted after inspection. The bank can add up to "
+    f"{BANK_BUSINESS_DAYS} business days."
+)
 
 AGENT = "agent"
 
@@ -118,6 +126,12 @@ def _run_once(
 
 def _find_item(order: Order, item_id: int) -> OrderItem | None:
     return next((item for item in order.items if item.id == item_id), None)
+
+
+def _name_with_quantity(item: OrderItem) -> str:
+    """A refund covers every piece, so the customer has to see how many."""
+    name = item.product.name
+    return f"{name} × {item.quantity}" if item.quantity > 1 else name
 
 
 def _lock_order(session: Session, order_id: int) -> None:
@@ -273,7 +287,7 @@ def propose_refund(
         "action": "request_refund",
         "order_id": order_id,
         "item_id": item_id,
-        "products": [item.product.name for item in items],
+        "products": [_name_with_quantity(item) for item in items],
         "reason": reason.value,
         "amount_sar": str(amount),
         "needs_staff_approval": order_total > REFUND_APPROVAL_LIMIT
@@ -286,7 +300,7 @@ def describe_refund(refund: Refund) -> dict:
         "refund_id": refund.id,
         "order_id": refund.order_id,
         "products": [
-            item.product.name
+            _name_with_quantity(item)
             for item in refund.order.items
             if refund.order_item_id in {None, item.id}
         ],
@@ -295,6 +309,8 @@ def describe_refund(refund: Refund) -> dict:
     }
     if refund.decision_note:
         result["staff_note"] = refund.decision_note
+    if refund.status is RefundStatus.APPROVED:
+        result["money_arrives"] = MONEY_ARRIVES
     return result
 
 

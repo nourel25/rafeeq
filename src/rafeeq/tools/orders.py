@@ -5,7 +5,14 @@ from sqlalchemy.orm import Session
 
 from rafeeq.db.models import Order
 
-ORDER_NOT_FOUND = {"error": "order_not_found"}
+# The same for a missing order and for another customer's order, so that nobody
+# learns which numbers are real. Without the note, the LLM told a customer that a
+# real order does not exist.
+ORDER_NOT_FOUND = {
+    "error": "order_not_found",
+    "note": "No order with this number on this customer's account. Say it like that, "
+    "not that the order does not exist.",
+}
 LARGEST_ID = 2**31 - 1  # Postgres raises an error for a larger INTEGER.
 
 

@@ -11,7 +11,11 @@ from data.seed import (
     REFERENCE_DATE,
 )
 from rafeeq.db.models import Order, OrderStatus, ProductCategory
-from rafeeq.tools.orders import get_order_status, list_customer_orders
+from rafeeq.tools.orders import (
+    ORDER_NOT_FOUND,
+    get_order_status,
+    list_customer_orders,
+)
 from rafeeq.tools.returns import check_return_eligibility
 
 TODAY = REFERENCE_DATE.date()
@@ -30,11 +34,11 @@ def test_order_status_for_its_owner(session: Session) -> None:
 
 
 def test_other_customers_order_looks_like_a_missing_order(session: Session) -> None:
+    # Any difference would tell a stranger which order numbers are real.
     stranger = owner_of(session, ORDER_DELAYED_OVER_A_WEEK) + 1
-    assert get_order_status(session, stranger, ORDER_DELAYED_OVER_A_WEEK) == {
-        "error": "order_not_found"
-    }
-    assert get_order_status(session, stranger, 999_999) == {"error": "order_not_found"}
+    real = get_order_status(session, stranger, ORDER_DELAYED_OVER_A_WEEK)
+    missing = get_order_status(session, stranger, 999_999)
+    assert real == missing == ORDER_NOT_FOUND
 
 
 def test_list_shows_only_the_customers_newest_orders(session: Session) -> None:

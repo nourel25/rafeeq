@@ -12,6 +12,7 @@ from rafeeq.agent.graph import GIVE_UP_REPLY, MAX_TOOL_ROUNDS, build_graph
 from rafeeq.agent.guardrails import TAKEOVER_REPLY
 from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, Route
 from rafeeq.db.models import Order
+from rafeeq.tools.orders import ORDER_NOT_FOUND
 
 
 def no_search(query: str, top_k: int) -> list:
@@ -73,7 +74,7 @@ def test_llm_cannot_pick_another_customer(session: Session) -> None:
         owner + 1,
         [ask_for("get_order_status", args), AIMessage(content="مش لاقي الطلب.")],
     )
-    assert tool_results(messages) == [{"error": "order_not_found"}]
+    assert tool_results(messages) == [ORDER_NOT_FOUND]
 
 
 def test_bad_arguments_and_unknown_tools_become_errors(session: Session) -> None:

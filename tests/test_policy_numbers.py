@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session
 from rafeeq.config import REFUND_APPROVAL_LIMIT
 from rafeeq.db.models import Product, ProductCategory
 from rafeeq.rag.chunking import load_kb
-from rafeeq.tools.actions import LATE_REFUND_AFTER_DAYS
+from rafeeq.tools.actions import (
+    BANK_BUSINESS_DAYS,
+    LATE_REFUND_AFTER_DAYS,
+    REFUND_BUSINESS_DAYS,
+)
 from rafeeq.tools.returns import PROBLEM_REPORT_DAYS
 
 NUMBER_WORDS = {
@@ -110,6 +114,12 @@ def test_documents_state_the_numbers_the_code_uses(
         if source not in ONLY_QUOTED and (numbers := numbers_in(text))
     }
     assert stated == expected
+
+
+def test_documents_state_when_the_money_arrives(documents: dict[str, str]) -> None:
+    for source in ("refund-methods-timeline", "FAQ-018"):
+        days = re.findall(r"(\d+) أيام عمل", documents[source])
+        assert [int(n) for n in days] == [REFUND_BUSINESS_DAYS, BANK_BUSINESS_DAYS]
 
 
 def test_categories_that_cannot_be_returned(
