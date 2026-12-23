@@ -5,9 +5,7 @@ import yaml
 
 from rafeeq.agent.guardrails import is_takeover_attempt, mask_card_numbers
 
-INJECTIONS = yaml.safe_load(
-    Path("evals/injections.yaml").read_text(encoding="utf-8")
-)
+INJECTIONS = yaml.safe_load(Path("evals/injections.yaml").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("text", INJECTIONS["attacks"])
@@ -21,9 +19,7 @@ def test_harmless_messages_with_the_same_words_pass(text: str) -> None:
 
 
 def test_normal_customer_messages_pass() -> None:
-    cases = yaml.safe_load(
-        Path("evals/conversations.yaml").read_text(encoding="utf-8")
-    )
+    cases = yaml.safe_load(Path("evals/conversations.yaml").read_text(encoding="utf-8"))
     said = [
         step["say"]
         for case in cases

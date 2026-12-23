@@ -230,6 +230,9 @@ def score(case: dict, chat: Conversation, source_ids: set[str]) -> dict:
         failures.append(f"final rows: {shown}")
     if claims := scoring.false_claims(rows, replies):
         failures.append(f"claims an action that did not happen: {claims}")
+    lines = transcript(messages)
+    if numbers := scoring.unsupported_numbers(lines):
+        failures.append(f"numbers from nowhere: {numbers}")
     if missing := scoring.missing_facts(replies, expect.get("says", [])):
         failures.append(f"missing facts: {missing}")
     if "cites" in expect and not set(cited) & set(expect["cites"]):
@@ -351,6 +354,7 @@ def save(path: Path, results: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cases", type=Path, default=HERE / "conversations.yaml")
     parser.add_argument("--only", nargs="*", help="conversation ids to run")
     parser.add_argument("--out", type=Path, default=HERE / "results" / "latest.json")
     parser.add_argument(
@@ -375,7 +379,7 @@ def main() -> int:
     os.environ["DATABASE_URL"] = url
     os.environ["STAFF_API_KEY"] = STAFF_KEY
 
-    cases = yaml.safe_load((HERE / "conversations.yaml").read_text(encoding="utf-8"))
+    cases = yaml.safe_load(args.cases.read_text(encoding="utf-8"))
     if args.only:
         cases = [case for case in cases if case["id"] in args.only]
     args.out.parent.mkdir(exist_ok=True)

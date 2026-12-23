@@ -15,11 +15,12 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command, StateSnapshot
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from rafeeq.agent.citations import CitationStream, retrieved_sources
 from rafeeq.agent.confirmation import read_confirmation
 from rafeeq.agent.context import Context, thread_id
+from rafeeq.agent.guardrails import mask_card_numbers
 from rafeeq.api.services import Services, get_services
 from rafeeq.db.models import Refund, RefundStatus
 
@@ -53,6 +54,12 @@ class ChatRequest(BaseModel):
     message: str | None = Field(default=None, min_length=1, max_length=2000)
     confirmation: Confirmation | None = None
     conversation_id: ConversationId | None = None
+
+    @field_validator("message")
+    @classmethod
+    def without_card_numbers(cls, message: str | None) -> str | None:
+        """Before anything else sees the message, so no card number is ever saved."""
+        return mask_card_numbers(message) if message else message
 
     @model_validator(mode="after")
     def one_input(self) -> "ChatRequest":

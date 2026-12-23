@@ -20,6 +20,7 @@ from evals.scoring import (
     missing_facts,
     state_matches,
     tool_problems,
+    unsupported_numbers,
 )
 from rafeeq.db.models import AuditLog, Order, Refund, RefundStatus
 from rafeeq.rag.chunking import load_kb
@@ -128,6 +129,15 @@ def test_facts(reply: str, facts: list, found: bool) -> None:
 def test_claiming_an_action_that_did_not_happen(reply: str, caught: bool) -> None:
     assert bool(false_claims({}, [reply])) is caught
     assert false_claims({"refunds": [{}]}, [reply]) == []
+
+
+def test_numbers_the_agent_made_up() -> None:
+    transcript = [
+        {"customer": "طلب رقم ٤ فين؟"},
+        {"result": "get_order_status", "content": '{"total_sar": "1470.00"}'},
+        {"agent": "طلبك رقم 4 بمبلغ 1,470 ريال، هيوصل خلال 3 أيام."},
+    ]
+    assert unsupported_numbers(transcript) == ["3"]
 
 
 def test_citations_keep_whatever_the_model_put_in_brackets() -> None:

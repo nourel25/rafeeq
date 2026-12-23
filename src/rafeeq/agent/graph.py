@@ -4,7 +4,8 @@ r"""The agent graph.
                   \-> confirm -> tools -> staff_approval -/
 
 A router first checks that the message is for the store. Then the LLM asks for
-tools, they run one at a time, and the LLM answers. Two nodes pause the graph
+tools, they run one at a time, and the LLM answers. A message that tries to change
+the agent's rules gets a fixed reply, and reaches neither LLM. Two nodes pause the graph
 with an interrupt: `confirm` waits for the customer before a return, refund or
 ticket, and `staff_approval` waits for a staff member on a large refund.
 
@@ -25,6 +26,7 @@ from langgraph.types import interrupt
 
 from rafeeq.agent.citations import clean_citations, retrieved_sources
 from rafeeq.agent.context import Context
+from rafeeq.agent.guardrails import TAKEOVER_REPLY, is_takeover_attempt
 from rafeeq.agent.prompts import ROUTER_PROMPT, SYSTEM_PROMPT
 from rafeeq.agent.router import OUT_OF_SCOPE_REPLY, recent_conversation
 from rafeeq.agent.tools import NEEDS_CONFIRMATION, propose_action, run_tool
@@ -89,6 +91,8 @@ def build_graph(
     """
 
     def route(state: State) -> dict:
+        if is_takeover_attempt(state["messages"][-1].text):
+            return {}  # The agent node answers it.
         prompt = [SystemMessage(ROUTER_PROMPT), *recent_conversation(state["messages"])]
         decision = router.invoke(prompt)
         if decision.in_scope:
@@ -101,6 +105,12 @@ def build_graph(
     def agent(state: State, runtime: Runtime[Context]) -> dict:
         if tool_rounds_this_turn(state["messages"]) >= MAX_TOOL_ROUNDS:
             return {"messages": [AIMessage(content=GIVE_UP_REPLY)]}
+        # Checked here and not only in `route`, because text typed while the graph
+        # waits for a yes or for staff comes straight to this node.
+        last = state["messages"][-1]
+        if isinstance(last, HumanMessage) and is_takeover_attempt(last.text):
+            logger.warning("stopped a takeover attempt")
+            return {"messages": [AIMessage(content=TAKEOVER_REPLY)]}
         system = SystemMessage(SYSTEM_PROMPT.format(today=runtime.context.today))
         reply = model.invoke([system, *state["messages"]])
         if not reply.tool_calls and not reply.text.strip():
