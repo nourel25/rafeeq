@@ -56,6 +56,9 @@ def test_one_day_past_the_return_window(session: Session) -> None:
     )
     [item] = result["items"]
     assert item["reason"] == "return_window_passed"
+    delivered = session.get(Order, ORDER_ONE_DAY_PAST_RETURN).delivered_at.date()
+    last_report_day = (delivered + timedelta(days=7)).isoformat()
+    assert result["damaged_refund_until"] == last_report_day
     assert result["days_since_delivery"] == item["return_window_days"] + 1
 
 

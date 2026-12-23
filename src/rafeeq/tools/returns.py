@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from rafeeq.db.models import OrderStatus
 from rafeeq.tools.orders import ORDER_NOT_FOUND, find_customer_order
 
+PROBLEM_REPORT_DAYS = 7  # To report a damaged, wrong or missing product.
+
 
 def check_return_eligibility(
     session: Session, customer_id: int, order_id: int, today: date
@@ -44,4 +46,12 @@ def check_return_eligibility(
         "delivered_on": delivered_on.isoformat(),
         "days_since_delivery": days_since_delivery,
         "items": items,
+        # Without this, the LLM refused a refund for damaged tea, because tea
+        # cannot be returned. The policy makes an exception for damaged products.
+        "note": "eligible is about products the customer no longer wants. Damaged, "
+        "wrong or missing products of every category can be refunded with "
+        "request_refund until damaged_refund_until.",
+        "damaged_refund_until": (
+            delivered_on + timedelta(days=PROBLEM_REPORT_DAYS)
+        ).isoformat(),
     }

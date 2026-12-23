@@ -28,7 +28,8 @@ def retrieved_sources(messages: list[BaseMessage]) -> set[str]:
 
 def split_ids(inside: str) -> list[str] | None:
     """The ids in "a, b", or None when the brackets hold ordinary text."""
-    ids = [part.strip() for part in re.split(r"[,،;]", inside)]
+    # Models sometimes make the id bold: [**FAQ-002**].
+    ids = [part.strip(" *`") for part in re.split(r"[,،;]", inside)]
     return ids if all(_SOURCE_ID.fullmatch(part) for part in ids) else None
 
 

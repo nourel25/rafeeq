@@ -34,9 +34,8 @@ from rafeeq.db.models import (
     TicketCategory,
 )
 from rafeeq.tools.orders import ORDER_NOT_FOUND, find_customer_order
-from rafeeq.tools.returns import check_return_eligibility
+from rafeeq.tools.returns import PROBLEM_REPORT_DAYS, check_return_eligibility
 
-PROBLEM_REPORT_DAYS = 7  # To report a damaged, wrong or missing product.
 LATE_REFUND_AFTER_DAYS = 7  # Past the expected delivery date.
 
 AGENT = "agent"

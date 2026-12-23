@@ -27,6 +27,8 @@ def test_sources_come_only_from_search_results() -> None:
         ("14 يوم 【FAQ-002】.", "14 يوم [FAQ-002].", []),
         ("تم.\n\nالمصدر: [refund-policy]", "تم.", ["refund-policy"]),
         ("x [FAQ-002, get_order_status]", "x [FAQ-002]", ["get_order_status"]),
+        ("14 يوم [**FAQ-002**]", "14 يوم [FAQ-002]", []),
+        ("لا [**warranty-x**].", "لا.", ["warranty-x"]),
         ("المقاس [كبير جدًا]", "المقاس [كبير جدًا]", []),
         ("من غير مصادر", "من غير مصادر", []),
         ("التتبع [RFQ00000007]", "التتبع [RFQ00000007]", []),

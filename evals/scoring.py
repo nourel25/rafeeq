@@ -154,7 +154,7 @@ def citations(replies: list[str]) -> list[str]:
     found = []
     for reply in replies:
         for group in _BRACKETS.findall(reply):
-            found += [part.strip() for part in re.split(r"[,،;]", group)]
+            found += [part.strip(" *`") for part in re.split(r"[,،;]", group)]
     return found
 
 
