@@ -87,7 +87,8 @@ In retrieval, 4 of the 132 questions miss the top 5:
 
 ## Not done yet
 
-- **Login.** The `X-Customer-Id` header stands in for a real session, and all staff share one key.
+- **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_LOGIN` must stay off anywhere real.
+- **Limits per caller.** A login code allows 5 tries and a staff account locks after 5 wrong passwords, but nothing limits how many messages one customer sends.
 - **A held-out test set.** The prompt was improved on the same 20 conversations that it is measured on.
 - **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says.
 - **Chatting while staff decide.** A conversation that waits for staff accepts no other request. The customer has to start a new one.
@@ -140,6 +141,13 @@ uv run --env-file .env python -m evals.run
 ```
 
 A run takes about 16 minutes and 50 agent requests, and almost all of it is waiting for Groq's per-minute token limit. If your key has a low daily limit, `--requests-per-day 100` spreads the run over it, and `--resume` continues a run that stopped.
+
+## Login
+
+- A customer logs in with a phone number and a 6-digit code. The code works once, for 5 minutes and 5 tries, and the database only keeps its HMAC.
+- Staff have their own accounts, with passwords hashed by scrypt. The name on a refund decision and in the audit log comes from the login, not from the request.
+- Both get a signed token (JWT, HS256): 2 hours for a customer, 8 for staff. It carries the role, so a customer's token never opens the staff endpoints. The customer number comes only from the token, and the agent's tools read it from there, never from the LLM.
+- A token cannot be cancelled before it expires.
 
 ## Guardrails
 

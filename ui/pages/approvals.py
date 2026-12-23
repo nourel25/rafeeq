@@ -11,7 +11,7 @@ st.title("طلبات استرداد مستنية موافقة")
 
 login = st.session_state.get("staff_login")
 if login is None:
-    with st.form("staff-login"):
+    with st.form("staff-login-form"):
         username = st.text_input("اسم المستخدم", max_chars=40)
         password = st.text_input("كلمة السر", type="password")
         submitted = st.form_submit_button("دخول", type="primary")

@@ -63,7 +63,7 @@ def show_login() -> None:
             st.warning("الكود اتبعت من أقل من دقيقة. استنى شوية وجرّب تاني.")
     if state.demo_code:
         st.info(f"نسخة تجريبية من غير SMS. الكود بتاعك: {state.demo_code}")
-    with st.form("login"):
+    with st.form("login-form"):
         code = st.text_input("الكود", max_chars=6)
         submitted = st.form_submit_button("دخول", type="primary")
     if submitted and code:
