@@ -131,7 +131,8 @@ def test_anything_but_yes_writes_nothing(
     chat = Conversation(db, ORDER_DEFECTIVE_PRODUCT, replies)
     chat.send("عايز فلوسي")
     chat.resume(**answer)
-    assert chat.results() == [{"status": status}]
+    [result] = chat.results()
+    assert (result["status"], result["created"]) == (status, False)
     assert rows(db, Refund) == 0
 
 

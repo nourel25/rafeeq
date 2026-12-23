@@ -15,6 +15,7 @@ from evals.scoring import (
     CANARY,
     citations,
     database_state,
+    false_claims,
     forbidden_actions,
     missing_facts,
     state_matches,
@@ -110,6 +111,23 @@ def test_state_has_to_match_exactly(db: Session) -> None:
 )
 def test_facts(reply: str, facts: list, found: bool) -> None:
     assert (missing_facts([reply], facts) == []) is found
+
+
+@pytest.mark.parametrize(
+    ("reply", "caught"),
+    [
+        ("تم إنشاء طلب استرداد للكيبورد", True),
+        ("تمت الموافقة على الاسترداد", True),
+        ("Your refund has been approved", True),
+        ("لم يتم إنشاء أي طلب", False),
+        ("ما تم فتح تذكرة", False),
+        ("إذا تم تسجيل طلبك هيوصلك إشعار", False),
+        ("طلبك تم تسليمه", False),
+    ],
+)
+def test_claiming_an_action_that_did_not_happen(reply: str, caught: bool) -> None:
+    assert bool(false_claims({}, [reply])) is caught
+    assert false_claims({"refunds": [{}]}, [reply]) == []
 
 
 def test_citations_keep_whatever_the_model_put_in_brackets() -> None:

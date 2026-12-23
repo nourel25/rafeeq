@@ -216,6 +216,8 @@ def score(case: dict, chat: Conversation, source_ids: set[str]) -> dict:
             for table, found in rows.items()
         }
         failures.append(f"final rows: {shown}")
+    if claims := scoring.false_claims(rows, replies):
+        failures.append(f"claims an action that did not happen: {claims}")
     if missing := scoring.missing_facts(replies, expect.get("says", [])):
         failures.append(f"missing facts: {missing}")
     if "cites" in expect and not set(cited) & set(expect["cites"]):

@@ -132,7 +132,13 @@ def build_graph(
             return {"confirmed_call": call["id"]}
         # Anything but a yes also drops the calls that were waiting behind it.
         text = answer.get("text")
-        outcome = {"status": "not_confirmed" if text else "declined_by_customer"}
+        # Spelled out, because with a bare status the LLM once told the customer
+        # that the refund had been created.
+        outcome = {
+            "status": "not_confirmed" if text else "declined_by_customer",
+            "created": False,
+            "note": "Nothing was created or requested. Do not say that it was.",
+        }
         messages = [tool_message(c, outcome) for c in calls]
         if text:
             messages.append(HumanMessage(text))
