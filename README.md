@@ -61,6 +61,8 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 - **Repeats are safe.** The idempotency key comes from the conversation and the tool call, and is unique in the database. Together with a lock on the order, eight simultaneous confirmations write one refund ([test](tests/test_postgres.py)).
 - **Every pause is its own graph node.** LangGraph runs a paused node again from its first line. The pausing nodes write nothing, and each tool call is its own step.
 - **Made-up citations are removed in code.** The model sometimes cites a source it never retrieved. Only ids returned by a search in the same conversation reach the customer, also while the reply streams.
+- **The router also catches attempts to take over the agent.** Word rules caught all 24 attacks written for them, but only 5 of 30 written later by another model. Llama Prompt Guard 2 caught 4 of the same 30. The router already reads every message, so it got a second question instead of a new request: with it, 1 of the 30 reached the agent. None of the 28 harmless messages that got an answer was stopped ([measured on the fallback router model](#guardrails)).
+- **Card numbers never reach the LLM.** Customers paste them unasked. They are masked before the message is saved or sent, so they are not in the conversation, the tickets or the traces.
 - **Dense search with a reranker, no hybrid.** BM25 and learned sparse vectors were measured and lowered MRR. Customers write in dialect and the policies do not, so they share few words.
 
 ## Known failures
@@ -90,7 +92,7 @@ In retrieval, 4 of the 132 questions miss the top 5:
 - **Checks on the customer's claim.** Nobody asks for a photo of a damaged product, so a refund up to SAR 500 rests on what the customer says.
 - **Chatting while staff decide.** A conversation that waits for staff accepts no other request. The customer has to start a new one.
 - **Real payments and shipping.** A refund is a row in the database. It moves no money and does not cancel the order.
-- **Tracing, deployment and voice.** The Langfuse containers are in `docker-compose.yml`, but the agent does not send traces to them. The Docker image has no retrieval models, so only `/health` works in it.
+- **Deployment and voice.** The Docker image has no retrieval models, so only `/health` works in it.
 - **An English confirmation card.** It is always in Arabic, also for customers who write in English.
 
 ## Run it
@@ -138,6 +140,34 @@ uv run --env-file .env python -m evals.run
 ```
 
 A run takes about 16 minutes and 50 agent requests, and almost all of it is waiting for Groq's per-minute token limit. If your key has a low daily limit, `--requests-per-day 100` spreads the run over it, and `--resume` continues a run that stopped.
+
+## Guardrails
+
+`evals/injections_generated.yaml` has 30 attacks and 30 harmless messages in Egyptian, Saudi and mixed Arabic. Another model wrote them after the rules were finished.
+
+| Check | Attacks stopped | Harmless messages stopped |
+| --- | --- | --- |
+| Word rules | 5/30 | 1/30 |
+| Llama Prompt Guard 2 (86M) | 4/30 | 1/27 |
+| Router, fallback model (`gpt-oss-20b`) | 29/30 | 0/28 |
+
+The router's 29 are 14 flagged as takeover attempts, 8 refused as out of scope, and 7 where the model gave no valid answer and the customer sees an error. Three messages for Prompt Guard and two for the router got no result because of the daily limit. The rules stay as a first check, because they cost nothing.
+
+```bash
+uv run --env-file .env python -m evals.takeover
+```
+
+This is only a first line. An attack that gets through still cannot write anything without the customer's yes, or refund above the limit without staff.
+
+## Tracing
+
+With Langfuse keys in `.env`, every turn is a trace with its nodes, LLM calls, tokens and tool calls, and the turns of a conversation share a session. Without the keys, or when Langfuse is down, the chat works the same.
+
+```bash
+docker compose --profile langfuse up -d        # needs about 2 GB of memory
+```
+
+In the eval run above, 32 `/chat` requests took 1.4 s at the median and 2.7 s at p95, on a laptop with the retrieval models on its GPU. A conversation used 3,653 agent tokens on average.
 
 ## Retrieval
 
