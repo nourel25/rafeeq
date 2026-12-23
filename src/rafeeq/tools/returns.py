@@ -30,6 +30,7 @@ def check_return_eligibility(
             reason = "eligible"
         items.append(
             {
+                "item_id": item.id,
                 "product": item.product.name,
                 "category": item.product.category.value,
                 "return_window_days": window,

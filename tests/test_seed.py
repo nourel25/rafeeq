@@ -9,9 +9,9 @@ from data.seed import (
     ORDER_DELAYED_OVER_A_WEEK,
     ORDER_ONE_DAY_PAST_RETURN,
     REFERENCE_DATE,
-    REFUND_APPROVAL_LIMIT,
     build_store,
 )
+from rafeeq.config import REFUND_APPROVAL_LIMIT
 from rafeeq.db.models import OrderStatus, ProductCategory
 
 

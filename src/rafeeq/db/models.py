@@ -148,13 +148,20 @@ class Refund(ActionMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    # Empty when the refund covers the whole order.
+    order_item_id: Mapped[int | None] = mapped_column(ForeignKey("order_items.id"))
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     reason: Mapped[str] = mapped_column(String(500))
+    # The conversation to resume once a staff member has decided.
+    conversation_id: Mapped[str] = mapped_column(String(100))
     status: Mapped[RefundStatus] = mapped_column(
         Enum(RefundStatus, native_enum=False, length=20)
     )
     decided_by: Mapped[str | None] = mapped_column(String(100))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(String(500))
+
+    order: Mapped["Order"] = relationship()
 
 
 class Ticket(ActionMixin, Base):

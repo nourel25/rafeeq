@@ -12,6 +12,7 @@ def make_refund(key: str, amount: str = "650.00") -> Refund:
         order_id=4,
         amount=Decimal(amount),
         reason="damaged",
+        conversation_id="c1",
         status=RefundStatus.PENDING_APPROVAL,
         idempotency_key=key,
     )

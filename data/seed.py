@@ -31,7 +31,6 @@ REFERENCE_DATE = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
 
 CUSTOMER_COUNT = 200
 ORDER_COUNT = 1000
-REFUND_APPROVAL_LIMIT = Decimal("500.00")
 
 # Fixed orders that the evals will ask about by id.
 ORDER_DELAYED_OVER_A_WEEK = 1

@@ -2,11 +2,16 @@
 
 import os
 from datetime import date
+from decimal import Decimal
 
 # The seed store is built around this day (REFERENCE_DATE in data/seed.py), so
 # the agent treats it as today unless RAFEEQ_TODAY says otherwise. With the real
 # date, the seeded orders would drift out of their return windows.
 SEED_TODAY = "2026-11-01"
+
+# A refund above this needs a staff member. The policy documents state the same
+# number, so changing it means changing data/kb/ too.
+REFUND_APPROVAL_LIMIT = Decimal("500.00")
 
 
 def store_today() -> date:
@@ -19,3 +24,7 @@ def database_url() -> str:
 
 def qdrant_url() -> str:
     return os.environ.get("QDRANT_URL", "http://127.0.0.1:6333")
+
+
+def staff_api_key() -> str | None:
+    return os.environ.get("STAFF_API_KEY") or None
