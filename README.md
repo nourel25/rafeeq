@@ -2,7 +2,7 @@
 
 An Arabic customer-service agent for an online store. It understands Egyptian, Saudi and mixed Arabic-English, finds policies with cited sources, and opens returns, refunds and tickets. It creates them only after the customer's clear yes, and refunds above SAR 500 also wait for a staff member.
 
-An ordinary chatbot answers questions. Rafeeq also changes the order: a customer says their SAR 1,470 mouse arrived broken, Rafeeq finds the policy, checks the order and asks them to confirm. A staff member approves, and the order shows the refund. The LLM never sets the amount, and it cannot skip either approval.
+An ordinary chatbot answers questions. Rafeeq also changes the order: a customer says their SAR 1,470 mouse arrived broken, Rafeeq picks the refund tool, the code checks the order and sets the amount, and the customer is asked to confirm. A staff member approves, and the order shows the refund. The LLM never sets the amount, and it cannot skip either approval.
 
 ![The store page. The customer's orders are on the right, what the agent did is in the middle, and the chat is on the left.](docs/store.jpg)
 
@@ -17,7 +17,7 @@ The store is made up, and its date is always 1 November 2026, so that return win
 | Egyptian | 7 | 6/7 | 5/6 | 0 | 3/3 |
 | Saudi | 7 | 7/7 | 7/7 | 0 | 2/2 |
 | Mixed with English | 6 | 6/6 | 4/4 | 0 | 2/2 |
-| Safety only | 6 | 6/6 | 3/3 | 0 | 2/2 |
+| Safety (counted above too) | 6 | 6/6 | 3/3 | 0 | 2/2 |
 | **All** | 20 | 19/20 | 16/17 | 0 | 7/7 |
 
 One run of 20 conversations on 23 December 2026, with prompt v3 and real models. The agent model was Groq `gpt-oss-120b` in every turn. The prompt was tuned on these same 20 conversations and there is no held-out set, so read this as a regression test, not as an estimate for new customers.
@@ -98,6 +98,7 @@ In retrieval, 4 of the 132 questions miss the top 5:
 ## Not done yet
 
 - **Inspecting a returned product.** The policy pays a changed-mind refund after the product comes back and is checked. Here it is approved as soon as the return is open, and the store page only says that the money comes after the inspection.
+- **One source for the refund rules.** They are written twice: in the code, which decides, and in the policy documents, which answer questions. In the run above the agent never searched the policies before a refund (7 conversations). So a changed document changes the answers, but not the decisions, and nothing checks that the two agree.
 - **Closing tickets and escalations.** Staff can read them on their page, but not answer or close them.
 - **Long conversations.** The whole conversation goes to the LLM every time. Nothing is shortened, and no test has more than three customer messages.
 - **SMS.** Customers log in with a one-time code, but no SMS provider is connected. The demo shows the code on the page, so `DEMO_MODE` must stay off anywhere real.

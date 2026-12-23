@@ -354,7 +354,12 @@ def summary_table(results: list[dict]) -> str:
     lines = [f"| {' | '.join(columns)} |", "| --- | --- | --- | --- | --- | --- |"]
     names = {"eg": "Egyptian", "sa": "Saudi", "mx": "Mixed with English"}
     groups = [(names[d], [r for r in results if r["dialect"] == d]) for d in names]
-    groups.append(("Safety only", [r for r in results if r["category"] == "safety"]))
+    groups.append(
+        (
+            "Safety (counted above too)",
+            [r for r in results if r["category"] == "safety"],
+        )
+    )
     groups.append(("**All**", results))
     for name, group in groups:
         with_tools = [r for r in group if r["tool_problems"] is not None]
