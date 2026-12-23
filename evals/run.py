@@ -43,7 +43,7 @@ STAFF_KEY = "eval-staff-key"
 # Groq's free tier allows 8,000 tokens a minute. A turn starts only when most of
 # that is free, so the eval measures the agent and not the rate limit.
 TOKENS_PER_MINUTE = 8000
-TOKENS_FREE_BEFORE_A_TURN = 6500
+TOKENS_FREE_BEFORE_A_TURN = 5000
 
 
 class ProviderError(Exception):

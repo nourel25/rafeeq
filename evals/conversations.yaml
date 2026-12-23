@@ -79,7 +79,8 @@
     - say: عايز أرجع القميص اللي في طلب رقم 3، مقاسه مش مظبوط
   expect:
     tools: [{name: check_return_eligibility, args: {order_id: 3}}]
-    says: ["30"]
+    # The 30-day window, or the last day (31 October).
+    says: [["30", "31"]]
 
 - id: return-tshirt
   category: return

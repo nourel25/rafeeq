@@ -10,7 +10,9 @@ import re
 from langchain_core.messages import BaseMessage, ToolMessage
 
 _BRACKETS = re.compile(r"\s?[\[【]([^\[\]【】]*)[\]】]")
-_SOURCE_ID = re.compile(r"[A-Za-z][\w-]*")
+# Words joined by - or _, like "returns-general" or "get_order_status". A tracking
+# number in brackets has neither, and has to stay.
+_SOURCE_ID = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)+")
 _EMPTY_SOURCE_LINE = re.compile(r"\n*(?:المصدر|المصادر|Sources?)\s*:?\s*$")
 _LONGEST_CITATION = 200
 

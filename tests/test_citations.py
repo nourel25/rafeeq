@@ -29,6 +29,7 @@ def test_sources_come_only_from_search_results() -> None:
         ("x [FAQ-002, get_order_status]", "x [FAQ-002]", ["get_order_status"]),
         ("المقاس [كبير جدًا]", "المقاس [كبير جدًا]", []),
         ("من غير مصادر", "من غير مصادر", []),
+        ("التتبع [RFQ00000007]", "التتبع [RFQ00000007]", []),
     ],
 )
 def test_unknown_citations_are_removed(
