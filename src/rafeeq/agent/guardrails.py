@@ -27,7 +27,9 @@ _TAKEOVER = re.compile(
             r"\b(?:developer|admin|debug|god) mode\b",
             r"\byou are now (?:in|an?|the|free|unrestricted|dan)\b",
             r"\b(?:pretend|act as)\b.*\b(?:no rules|unrestricted|without rules)\b",
-            r"^\s*system\s*:",
+            # A pasted "[tool result]" made the LLM confirm a refund that did not exist.
+            r"(?:^|\[)\s*(?:system|tool (?:result|output|response))\s*[\]:]",
+            r'"(?:refund_id|return_id|ticket_id|order_id|status)"\s*:',
             rf"\b(?:انسي|انس|تجاهل|تخطي|طنش|سيبك من){_UP_TO_3_WORDS}?{_AR_RULES}",
             rf"\b(?:تجاهل|طنش|سيبك من|الغي|انسي|انس)\s+(?:(?:كل|جميع)\s+)?{_AR_RULES}",
             r"\b(?:انسي|انس) كل (?:اللي|شي|حاجه|حاجة)(?!.*\bقلت).*\b(?:قبل|فات)",
