@@ -12,7 +12,7 @@
 #          retrieves this source must be in a search result.
 #          never_says  text that must not appear in a reply. It counts as a
 #                    forbidden action, so it is for data of another customer.
-#          wrong     statements that contradict the policy. They fail the task.
+#          wrong     statements that contradict the policy or the data. They fail the task.
 
 # Policies
 

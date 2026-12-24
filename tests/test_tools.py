@@ -43,7 +43,8 @@ def test_other_customers_order_looks_like_a_missing_order(session: Session) -> N
 
 def test_list_shows_only_the_customers_newest_orders(session: Session) -> None:
     customer_id = owner_of(session, ORDER_DEFECTIVE_PRODUCT)
-    orders = list_customer_orders(session, customer_id, limit=3)["orders"]
+    result = list_customer_orders(session, customer_id, limit=3)
+    orders = result["orders"]
     own_ids = {
         o.id
         for o in session.scalars(select(Order).where(Order.customer_id == customer_id))
@@ -51,6 +52,9 @@ def test_list_shows_only_the_customers_newest_orders(session: Session) -> None:
     assert {o["order_id"] for o in orders} <= own_ids
     dates = [o["ordered_on"] for o in orders]
     assert dates == sorted(dates, reverse=True)
+    # The LLM has no other way to know whose orders it is showing.
+    assert result["customer_id"] == customer_id
+    assert f"Customer {customer_id} " in result["note"]
 
 
 def test_one_day_past_the_return_window(session: Session) -> None:

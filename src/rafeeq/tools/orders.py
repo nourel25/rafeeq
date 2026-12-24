@@ -13,6 +13,12 @@ ORDER_NOT_FOUND = {
     "note": "No order with this number on this customer's account. Say it like that, "
     "not that the order does not exist.",
 }
+# Customer 84 asked for the orders of customer 81, and the LLM showed them their own
+# orders as "the orders of customer 81". Without the number, it still did.
+OWN_ORDERS_NOTE = (
+    "Customer {customer_id} is the one who is logged in, and these are their orders. "
+    "You cannot see the orders of any other customer. If they asked for them, say so."
+)
 LARGEST_ID = 2**31 - 1  # Postgres raises an error for a larger INTEGER.
 
 
@@ -55,6 +61,7 @@ def list_customer_orders(session: Session, customer_id: int, limit: int = 5) -> 
         .limit(limit)
     )
     return {
+        "customer_id": customer_id,
         "orders": [
             {
                 "order_id": order.id,
@@ -64,5 +71,6 @@ def list_customer_orders(session: Session, customer_id: int, limit: int = 5) -> 
                 "products": [item.product.name for item in order.items],
             }
             for order in orders
-        ]
+        ],
+        "note": OWN_ORDERS_NOTE.format(customer_id=customer_id),
     }
