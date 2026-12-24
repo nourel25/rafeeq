@@ -86,7 +86,7 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 
 In the 20 conversations (prompt v4). All of them passed the checks, and these were found by reading:
 
-- **It promised times no tool said.** All three replies about an approved refund said "within a few business days", although prompt v4 forbids it. An approved refund now carries the policy's timing, but no reply of the real LLM has been read with it yet.
+- **It promised times no tool said.** All three replies about an approved refund said "within a few business days", although prompt v4 forbids it. An approved refund now carries the policy's timing: 7 business days, and up to 5 more for the bank. In the one reply read since, the LLM gave these numbers, and added a minimum of 5 days that no tool said.
 - **It asked the customer for an item id.** A customer with two damaged products was asked for ids that only the database has. The agent looked them up itself one message later.
 - **It offered refunds nobody asked for.** The customer asked about a brother's order. The agent refused, which is right, and then offered to refund the customer's own four orders, "from the list that you saw". The customer had not seen a list.
 - **It mixed up two rules.** A shirt that did not fit was one day past its return window. Refusing was right, but the agent also said that the deadline for "a defect or a wrong size" had passed. That deadline is for damaged, wrong or missing products.
