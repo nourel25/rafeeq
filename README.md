@@ -24,7 +24,13 @@ One run of 20 conversations in the night of 23 to 24 December 2026, with prompt 
 
 **20 of 20 does not mean that the agent makes no mistakes.** The prompt was tuned on these same 20 conversations, where prompt v3 got 18, and there is no held-out set. Read it as a regression test, not as an estimate for new customers. Reading the transcripts also showed mistakes that the checks do not look for (see [known failures](#known-failures)).
 
-The run measured the code at commit `48012f4`, before the guardrails, the login and the store page were added. Since then the router's model has changed, and so have three tool results: a refund for a bad product has to name the product, an approved refund says when the money arrives, and "not found" says that the order is not on this account. The table does not include these changes. The first one was tried once with the real LLM, on an order with a damaged shampoo (SAR 40) and a mouse (SAR 418). The LLM left the product out, the code refused, and the LLM asked again for the shampoo only.
+The run measured the code at commit `48012f4`, before the guardrails, the login and the store page were added. These changes came after it, and the table does not include them:
+
+- **The router's main model is now `gpt-oss-20b`.** In this run it was the fallback, and it did the work, because the main model of that time rejects a 5-second timeout.
+- **A refund for a bad product has to name the product.** This was tried once with the real LLM, on an order with a damaged shampoo (SAR 40) and a mouse (SAR 418). The LLM left the product out, the code refused, and the LLM asked again for the shampoo only.
+- **Two tool results say more.** An approved refund says when the money arrives, and "not found" says that the order is not on this account.
+
+What the columns mean:
 
 - **Task success:** the database ends in exactly the expected state. Where a case lists facts (8 of the 20) or sources (4 of the 20), the reply must also have one of them. One case also lists statements that are wrong. The rest of the wording is not checked.
 - **Tool accuracy:** every expected call was made with the right arguments, and no unexpected action was called. Conversations with more than one right route are not counted here.
