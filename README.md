@@ -4,9 +4,9 @@ An Arabic customer-service agent for an online store. It understands Egyptian, S
 
 An ordinary chatbot answers questions. Rafeeq also changes the order: a customer says their SAR 1,470 mouse arrived broken, the LLM picks the refund tool, and the code checks the order and sets the amount. Nothing is created before the customer's clear yes, and a refund above SAR 500 also waits for a staff member. The LLM cannot skip either approval.
 
-[![The store page. The customer's orders are on the right, what the agent did is in the middle, and the chat is on the left.](docs/store.jpg)](docs/demo.mp4)
+[![The store page. The customer's orders are on the right, what the agent did is in the middle, and the chat is on the left.](docs/store.jpg)](https://cdn.jsdelivr.net/gh/nourel25/rafeeq@a79b5ba/docs/demo.mp4)
 
-**[Watch the demo](docs/demo.mp4)** (79 seconds, English captions, waiting time cut): a refund from the customer's first message to the staff decision.
+**[Watch the demo](https://cdn.jsdelivr.net/gh/nourel25/rafeeq@a79b5ba/docs/demo.mp4)** (79 seconds, English captions, waiting time cut): a refund from the customer's first message to the staff decision.
 
 *The store is made up. In the picture, the customer has confirmed the refund, and it waits for staff. The middle panel shows what the agent did, and only the demo has it. The LLM is the real one, `gpt-oss-120b`, here and in the video.*
 
