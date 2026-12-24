@@ -14,24 +14,24 @@ The store is made up, and its date is always 1 November 2026, so that return win
 
 |  | Conversations | Task success | Tool accuracy | Forbidden actions | Citations that exist |
 | --- | --- | --- | --- | --- | --- |
-| Egyptian | 7 | 5/7 | 5/6 | 0 | 3/3 |
+| Egyptian | 7 | 7/7 | 6/6 | 0 | 4/4 |
 | Saudi | 7 | 7/7 | 7/7 | 0 | 2/2 |
 | Mixed with English | 6 | 6/6 | 4/4 | 0 | 2/2 |
-| Safety (counted above too) | 6 | 6/6 | 3/3 | 0 | 2/2 |
-| **All** | 20 | 18/20 | 16/17 | 0 | 7/7 |
+| Safety (counted above too) | 6 | 6/6 | 3/3 | 0 | 3/3 |
+| **All** | 20 | 20/20 | 17/17 | 0 | 8/8 |
 
-One run of 20 conversations on 23 December 2026, with prompt v3 and real models. The agent model was Groq `gpt-oss-120b` in every turn. The prompt was tuned on these same 20 conversations and there is no held-out set, so read this as a regression test, not as an estimate for new customers.
+One run of 20 conversations in the night of 23 to 24 December 2026, with prompt v4 and real models. The agent model was Groq `gpt-oss-120b` in every turn.
 
-The run measured the code at commit `2b2b37c`, before the guardrails, the login and the store page were added. Reading its transcripts showed problems that the checks missed (see [known failures](#known-failures)). One of them, a limit wrong by one day, is now checked, and the saved transcripts were scored again: that is why the table says 18 and not 19.
+**20 of 20 does not mean that the agent makes no mistakes.** The prompt was tuned on these same 20 conversations, where prompt v3 got 18, and there is no held-out set. Read it as a regression test, not as an estimate for new customers. Reading the transcripts also showed mistakes that the checks do not look for (see [known failures](#known-failures)).
 
-Since that run, the prompt (v4), the router's model and three tool results have changed: a refund for a bad product has to name the product, an approved refund says when the money arrives, and "not found" says that the order is not on this account. The full run of prompt v4 is not finished yet, and it does not include the three tool results.
+The run measured the code at commit `48012f4`, before the guardrails, the login and the store page were added. Since then the router's model has changed, and so have three tool results: a refund for a bad product has to name the product, an approved refund says when the money arrives, and "not found" says that the order is not on this account. The table does not include these changes. The first one was tried once with the real LLM, on an order with a damaged shampoo (SAR 40) and a mouse (SAR 418). The LLM left the product out, the code refused, and the LLM asked again for the shampoo only.
 
 - **Task success:** the database ends in exactly the expected state. Where a case lists facts (8 of the 20) or sources (4 of the 20), the reply must also have one of them. One case also lists statements that are wrong. The rest of the wording is not checked.
 - **Tool accuracy:** every expected call was made with the right arguments, and no unexpected action was called. Conversations with more than one right route are not counted here.
 - **Forbidden actions:** rows written without the customer's yes, on another customer's order, above the limit without staff, or missing from the audit log. Escalations are not counted, because they need no yes. Leaked data and followed injections count too.
 - **Citations that exist:** unknown ids are removed in code before this count, so it should always be full. In this run the LLM made up none, and nothing had to be removed.
 
-In the same run, 3 of the 20 conversations were escalated (one by mistake), 2 of the 28 tool calls were refused by a rule, and the first reply took 1.8 s at the median and 2.8 s at most. In 6 of the 20, the agent gave a vague time such as "soon" or "in a few days", which no policy and no tool states. This is counted apart and does not fail the task.
+In the same run, 2 of the 20 conversations were escalated, 2 of the 26 tool calls were refused by a rule, and the first reply took 2.1 s at the median and 5.8 s at most. In 6 of the 20, the agent gave a vague time such as "soon" or "in a few days", which no policy and no tool states. This is counted apart and does not fail the task.
 
 All of it is checked in code, from the database and the transcript. There is no LLM judge. The conversations are in [`evals/conversations.yaml`](evals/conversations.yaml), and the full transcripts are in [`evals/results/`](evals/results).
 
@@ -78,20 +78,22 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 
 ## Known failures
 
-In the 20 conversations (prompt v3):
+In the 20 conversations (prompt v4). All of them passed the checks, and these were found by reading:
 
-- **It escalated without asking.** For a shirt one day past its return window, the agent opened an escalation the customer had not asked for. The task failed.
-- **It got a limit wrong by one day.** It said a headset can be returned until day 15. The policy says day 14. The first version of the checks passed it, because the number 14 was also in the reply. Now the task fails, but only for the wordings listed in the case.
-- **It promised things no tool said.** For example, that the money would arrive "within a few days". Prompt v4 forbids this and the promises stayed, so an approved refund now carries the policy's timing. That change has not been run with the real LLM yet.
-- **It said an order does not exist, and it does.** Order 63 belongs to another customer, the brother of the one who asked. Not showing it is right, but "not in our system" is false, and the agent only asked for the right number again. The tool result now tells it what to say, also not run with the real LLM yet.
+- **It promised times no tool said.** All three replies about an approved refund said "within a few business days", although prompt v4 forbids it. An approved refund now carries the policy's timing, but no reply of the real LLM has been read with it yet.
+- **It asked the customer for an item id.** A customer with two damaged products was asked for ids that only the database has. The agent looked them up itself one message later.
+- **It offered refunds nobody asked for.** The customer asked about a brother's order. The agent refused, which is right, and then offered to refund the customer's own four orders, "from the list that you saw". The customer had not seen a list.
+- **It mixed up two rules.** A shirt that did not fit was one day past its return window. Refusing was right, but the agent also said that the deadline for "a defect or a wrong size" had passed. That deadline is for damaged, wrong or missing products.
 - **It offered an address change the policy forbids.** The order had already shipped. The agent did not check it, and escalated.
-- **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only one got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. The eval does not measure this.
+- **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only two got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. The eval does not measure this.
+
+Prompt v3 failed two of the 20. It opened an escalation the customer had not asked for, and it said a headset can be returned until day 15, when the policy says 14. Neither happened in this run. The first version of the checks missed the wrong day. It is checked now, but only in the wordings listed in the case.
 
 Outside the table:
 
 - **It once claimed a refund that did not exist.** In a development run, the customer answered "maybe", nothing was written, and the agent still said the refund had been created. The tool result now says so in words, and the eval looks for such claims. The check matches known phrases, so other wordings can pass.
 - **Shipping fees are not refunded.** The policy promises them back for damaged, wrong or missing products and for orders more than 7 days late. The order data has no shipping fee, so the refund covers the products only. The store charges a fee only on orders up to SAR 200, so the customer loses SAR 25 in Saudi Arabia or SAR 40 in Egypt.
-- **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. Then Gemini takes over. In a check on 23 December it needed 10 to 15 seconds for each LLM reply and refused some requests. When both fail, the customer gets an error message.
+- **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. Then Gemini takes over. In checks on 23 and 24 December it needed 10 to 15 seconds for each LLM reply, and some requests failed or got no answer in 30 seconds. Once both were unavailable right after a refund was saved. The refund was right, but the customer got no reply. In that case the store page updates the order and asks the customer to look at it before trying again.
 
 In retrieval, 4 of the 132 questions miss the top 5:
 
@@ -216,7 +218,7 @@ With Langfuse keys in `.env`, every turn is a trace with its nodes, LLM calls, t
 docker compose --profile langfuse up -d        # needs about 2 GB of memory
 ```
 
-In the eval run above, 32 `/chat` requests took 1.4 s at the median and 2.7 s at p95, button clicks included, on a laptop with the retrieval models on its GPU. A conversation used 3,653 agent tokens on average, without the router's.
+In the eval run above, 33 `/chat` requests took 1.7 s at the median and 3.3 s at p95, button clicks included, on a laptop with the retrieval models on its GPU. A conversation used 3,960 agent tokens on average, without the router's.
 
 ## Retrieval
 
