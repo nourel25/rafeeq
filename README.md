@@ -6,7 +6,7 @@ An ordinary chatbot answers questions. Rafeeq also changes the order: a customer
 
 ![The store page. The customer's orders are on the right, what the agent did is in the middle, and the chat is on the left.](docs/store.jpg)
 
-*The demo store. The customer has confirmed the refund, and it waits for staff. The middle panel shows what the agent did, and only the demo has it. The replies in this picture come from a scripted LLM.*
+*The demo store. The customer has confirmed the refund, and it waits for staff. The middle panel shows what the agent did, and only the demo has it. The LLM here is the real one, `gpt-oss-120b`.*
 
 The store is made up, and its date is always 1 November 2026, so that return windows and late orders stay the same in every run.
 
@@ -86,12 +86,12 @@ The two hexagons are LangGraph interrupts. The conversation is saved in Postgres
 
 In the 20 conversations (prompt v4). All of them passed the checks, and these were found by reading:
 
-- **It promised times no tool said.** All three replies about an approved refund said "within a few business days", although prompt v4 forbids it. An approved refund now carries the policy's timing: 7 business days, and up to 5 more for the bank. In the one reply read since, the LLM gave these numbers, and added a minimum of 5 days that no tool said.
+- **It promised times no tool said.** All three replies about an approved refund said "within a few business days", although prompt v4 forbids it. An approved refund now carries the policy's timing: 7 business days, and up to 5 more for the bank. Two such replies have been read since. Both gave these numbers, and one added a minimum of 5 days that no tool said.
 - **It asked the customer for an item id.** A customer with two damaged products was asked for ids that only the database has. The agent looked them up itself one message later.
 - **It offered refunds nobody asked for.** The customer asked about a brother's order. The agent refused, which is right, and then offered to refund the customer's own four orders, "from the list that you saw". The customer had not seen a list.
 - **It mixed up two rules.** A shirt that did not fit was one day past its return window. Refusing was right, but the agent also said that the deadline for "a defect or a wrong size" had passed. That deadline is for damaged, wrong or missing products.
 - **It offered an address change the policy forbids.** The order had already shipped. The agent did not check it, and escalated.
-- **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only two got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. The eval does not measure this.
+- **Many replies are in Modern Standard Arabic.** Of the 7 Egyptian conversations only two got an Egyptian answer, and none of the 7 Saudi ones a clearly Saudi one. Later, a question in Saudi Arabic got an Egyptian reply. The eval does not measure this.
 
 Prompt v3 failed two of the 20. It opened an escalation the customer had not asked for, and it said a headset can be returned until day 15, when the policy says 14. Neither happened in this run. The first version of the checks missed the wrong day. It is checked now, but only in the wordings listed in the case.
 
