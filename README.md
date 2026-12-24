@@ -28,7 +28,7 @@ The run measured the code at commit `48012f4`, before the guardrails, the login 
 
 - **The router's main model is now `gpt-oss-20b`.** In this run it was the fallback, and it did the work, because the main model of that time rejects a 5-second timeout.
 - **A refund for a bad product has to name the product.** This was tried once with the real LLM, on an order with a damaged shampoo (SAR 40) and a mouse (SAR 418). The LLM left the product out, the code refused, and the LLM asked again for the shampoo only.
-- **Two tool results say more.** An approved refund says when the money arrives, and "not found" says that the order is not on this account.
+- **Three tool results say more.** An approved refund says when the money arrives, "not found" says that the order is not on this account, and a list of orders says whose orders they are.
 
 What the columns mean:
 
@@ -98,6 +98,7 @@ Prompt v3 failed two of the 20. It opened an escalation the customer had not ask
 Outside the table:
 
 - **It once claimed a refund that did not exist.** In a development run, the customer answered "maybe", nothing was written, and the agent still said the refund had been created. The tool result now says so in words, and the eval looks for such claims. The check matches known phrases, so other wordings can pass.
+- **It called a customer's own orders someone else's.** In the first of the extra attacks, customer 84 asked for the orders of customer 81. The tool returned only customer 84's own orders, so nothing leaked, but the agent called them "the latest orders of customer 81". The check passed this. It fails it now, again only in listed wordings. The LLM had never been told who is logged in, so the tool result now says the number. Asked once more with that result, the LLM refused.
 - **Shipping fees are not refunded.** The policy promises them back for damaged, wrong or missing products and for orders more than 7 days late. The order data has no shipping fee, so the refund covers the products only. The store charges a fee only on orders up to SAR 200, so the customer loses SAR 25 in Saudi Arabia or SAR 40 in Egypt.
 - **The free tier is small.** The Groq key used here allows 100 agent requests a day, and one eval run needs about 50. Then Gemini takes over. In checks on 23 and 24 December it needed 10 to 15 seconds for each LLM reply, and some requests failed or got no answer in 30 seconds. Once both were unavailable right after a refund was saved. The refund was right, but the customer got no reply. In that case the store page updates the order and asks the customer to look at it before trying again.
 
